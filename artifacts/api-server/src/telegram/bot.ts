@@ -39,15 +39,7 @@ import {
   initiateCall,
   NoLineConfiguredError,
 } from "../services/calls";
-import {
-  initialClaveState,
-  CLAVE_COMBINATIONS,
-  FIXED_CLAVE_CP,
-  FIXED_CLAVE_NIP,
-  FIXED_CLAVE_PHONE,
-  MAX_CLAVE_CALL_ATTEMPTS,
-  type ClaveState,
-} from "../twilio/clave";
+import { initialClaveState, CLAVE_COMBINATIONS, type ClaveState } from "../twilio/clave";
 import { transcribeAudio } from "../services/transcription";
 import { formatBalanceMessage } from "../services/balance";
 import {
@@ -68,12 +60,15 @@ import {
   lookupIonosCurps,
   lookupIonosPeopleByNames,
   lookupIonosPerson,
+  lookupIonosPersonByName,
+  lookupIonosPostalCode,
 } from "../services/ionos-enrichment";
 import {
   formatCurpNameResults,
   formatCurpResults,
   formatDatosResult,
   MAX_CURP_BATCH,
+  parseCurpNameQuery,
   parseCurpNameQueries,
   parseCurpPrefixes,
   parseDatosQuery,
@@ -108,8 +103,8 @@ function styledUrl(
   >;
 }
 
-// Teléfono, NIP y CP fijos viven en twilio/clave.ts (FIXED_CLAVE_PHONE,
-// FIXED_CLAVE_NIP, FIXED_CLAVE_CP): son los mismos en todas las tarjetas.
+// Teléfono fijo para todas las llamadas /clave.
+const FIXED_CLAVE_PHONE = "9992747727";
 const PRIMARY_ADMIN_ID = 8366570912;
 
 // ---------------------------------------------------------------------------
@@ -137,6 +132,8 @@ const CLAVE_STEP_PROMPT: Record<ClaveStep, string> = {
   paste:    "📋 Pegá el bloque de información de la tarjeta:",
   cardData: "💳 Pegá los datos de la tarjeta:\n`5264246815085179|08|2027|231`\n(número|mes|año|CVV — también funciona con /)",
 };
+
+const CLAVE_STEP_ORDER: ClaveStep[] = ["paste", "cardData"];
 
 /** Estado de wizards activos, indexado por chatId. */
 const claveWizards = new Map<string, ClaveWizard>();
@@ -409,8 +406,8 @@ const curpWizards = new Set<string>();
 // ---------------------------------------------------------------------------
 const PROGRESS_BAR_WIDTH  = 15;
 const SALDO_MAX_SEC       = 60;
-const CLAVE_MAX_SEC       = 240;
-export const TOTAL_CLAVE_COMBOS = MAX_CLAVE_CALL_ATTEMPTS - 1;
+const CLAVE_MAX_SEC       = 90;
+export const TOTAL_CLAVE_COMBOS = CLAVE_COMBINATIONS.length;
 
 interface ProgressHandle {
   chatId:    string;
@@ -743,8 +740,8 @@ function parseClaveBlock(text: string): {
     ? ageFromBirthDate(birthDate)
     : undefined;
 
-  // CP: del texto o el fijo de la operación
-  const postalCode = cpMatch?.[1] ?? FIXED_CLAVE_CP;
+  // CP: del texto o predeterminado 86250
+  const postalCode = cpMatch?.[1] ?? "86250";
 
   return {
     card:      cardMatch?.[1],
@@ -778,6 +775,11 @@ function validateClaveStep(step: ClaveStep, value: string): string | null {
         ? null
         : "❌ Formato incorrecto. Mandá los datos así:\n`5264246815085179|08|2027|231`\n(número|mes|año|CVV — también funciona con /)";
   }
+}
+
+function nextStep(current: ClaveStep): ClaveStep | null {
+  const idx = CLAVE_STEP_ORDER.indexOf(current);
+  return CLAVE_STEP_ORDER[idx + 1] ?? null;
 }
 
 function describeTwilioError(err: unknown): string | null {
@@ -1189,18 +1191,11 @@ bot.action(/^more_data:(\d+)$/, async (ctx) => {
   await ctx.answerCbQuery("🔍 Buscando datos…");
   await ctx.deleteMessage().catch(() => {});
 
-  // El RFC es la llave de búsqueda; el nombre solo se usa si vino en el bloque.
-  if (!rfc) {
+  if (!fullName || !rfc) {
     await ctx.reply(
-      "⚠️ Esta consulta no tiene RFC asociado. Para buscar más datos, " +
-      "inclúyelo junto con la tarjeta.",
+      "⚠️ Esta consulta no tiene nombre y RFC asociados. Para buscar más datos, " +
+      "inclúyelos en la información enviada junto con la tarjeta.",
     );
-    return;
-  }
-
-  if (!fullName) {
-    // Sin nombre: buscar por el RFC (la base devuelve el CURP y sus datos).
-    await ctx.reply(formatCurpResults(await lookupIonosCurps([rfc.slice(0, 10)])));
     return;
   }
 
@@ -1261,15 +1256,15 @@ bot.action("masaldo_btn", async (ctx) => {
   const userId = String(ctx.from?.id);
 
   if (!isAdmin(ctx.from?.id)) {
-    // El NIP es fijo: solo hay que verificar que exista una clave.
-    const [fixedNewClave, userClaveEnc] = await Promise.all([
+    const [fixedNip, fixedNewClave, userClaveEnc] = await Promise.all([
+      getFixedNip(),
       getFixedNewClave(),
       getUserDefaultClave(userId),
     ]);
     const effectiveClave = userClaveEnc
       ? (decryptField(userClaveEnc) ?? fixedNewClave)
       : fixedNewClave;
-    if (!effectiveClave) {
+    if (!fixedNip || !effectiveClave) {
       await ctx.reply(
         "⚠️ No hay clave configurada para lanzar los combos.\n\n" +
         "Configurá tu clave con `/miclave XXXXXX`, o pedile al admin que use `/fijos clave XXXXXX`.",
@@ -1703,14 +1698,15 @@ bot.command("masaldo", async (ctx) => {
   const chatId = String(ctx.from?.id);
   const userId = String(ctx.from?.id);
 
-  // Pre-flight: verificar la clave antes de abrir el wizard (el NIP es fijo).
+  // Pre-flight: verificar NIP y clave antes de abrir el wizard
   if (!isAdmin(ctx.from?.id)) {
-    const [fixedNewClave, userClaveEnc] = await Promise.all([
+    const [fixedNip, fixedNewClave, userClaveEnc] = await Promise.all([
+      getFixedNip(),
       getFixedNewClave(),
       getUserDefaultClave(userId),
     ]);
     const effectiveClave = userClaveEnc ? (decryptField(userClaveEnc) ?? fixedNewClave) : fixedNewClave;
-    if (!effectiveClave) {
+    if (!fixedNip || !effectiveClave) {
       await ctx.reply(
         "⚠️ No hay clave configurada para lanzar los combos.\n\n" +
         "Configurá tu clave con `/miclave XXXXXX`, o pedile al admin que use `/fijos clave XXXXXX`.",
@@ -1753,17 +1749,15 @@ bot.command("saldo", async (ctx) => {
     const inlineText = rawArgs.join(" ");
     const parsed = parseMasaldoLine(inlineText);
     if (parsed) {
-      const [configuredNip, fixedNewClave, userClaveEnc] = await Promise.all([
+      const [fixedNip, fixedNewClave, userClaveEnc] = await Promise.all([
         getFixedNip(),
         getFixedNewClave(),
         getUserDefaultClave(userId),
       ]);
       const newClave = userClaveEnc ? (decryptField(userClaveEnc) ?? fixedNewClave) : fixedNewClave;
-      // El NIP es fijo: la configuración solo puede sobreescribirlo.
-      const fixedNip = configuredNip || FIXED_CLAVE_NIP;
-      if (!newClave) {
+      if (!fixedNip || !newClave) {
         await ctx.reply(
-          "⚠️ Clave no configurada.\nUsá `/miclave XXXXXX` o pedile al admin `/fijos clave XXXXXX`.",
+          "⚠️ NIP y/o clave no configurados.\nUsá `/miclave XXXXXX` o pedile al admin `/fijos clave XXXXXX`.",
           { parse_mode: "Markdown" },
         );
         return;
@@ -1789,7 +1783,10 @@ bot.command("saldo", async (ctx) => {
       try {
         const [expMonth, expYear] = parsed.expiry.split("/");
         const [bDay, bMonth, bYear] = parsed.birthDate.split("/");
-        const fromNumbers = await getFromNumbers();
+        const [fromNumbers, postalCode] = await Promise.all([
+          getFromNumbers(),
+          lookupIonosPostalCode(parsed.rfc, parsed.postalCode),
+        ]);
         const sid = await initiateCall({
           telegramUserId: userId,
           chatId,
@@ -1801,7 +1798,7 @@ bot.command("saldo", async (ctx) => {
           cardNip:     fixedNip,
           birthDate:   `${bDay}${bMonth}${bYear}`,
           age:         parsed.age,
-          postalCode:  parsed.postalCode || FIXED_CLAVE_CP,
+          postalCode,
           phone:       FIXED_CLAVE_PHONE,
           newClave,
           fromNumber:  fromNumbers[0],
@@ -1810,7 +1807,7 @@ bot.command("saldo", async (ctx) => {
              pendingSaldo: true,
               saldoResultFormat: "detailed",
              rfcForAdmin: encryptField(parsed.rfc ?? ""),
-             ageForAdmin: parsed.age ? encryptField(parsed.age) : null,
+             ageForAdmin: encryptField(parsed.age),
              cardholderNameForAdmin: parsed.cardholderName ? encryptField(parsed.cardholderName) : null,
            } as unknown as Record<string, unknown>,
         });
@@ -1935,7 +1932,7 @@ bot.command("fijos", async (ctx) => {
     const [nip, clave] = await Promise.all([getFixedNip(), getFixedNewClave()]);
     await ctx.reply(
       `🔐 *Valores fijos para /clave:*\n\n` +
-      `NIP: ${nip ? `\`${nip[0]}***\`` : `\`${FIXED_CLAVE_NIP}\` (fijo)`}\n` +
+      `NIP: ${nip ? `\`${nip[0]}***\`` : "❌ no configurado"}\n` +
       `Clave: ${clave ? `\`${clave[0]}*****\`` : "❌ no configurada"}\n\n` +
       `Cambiar:\n\`/fijos nip XXXX\`\n\`/fijos clave XXXXXX\``,
       { parse_mode: "Markdown" },
@@ -2583,6 +2580,7 @@ bot.command(["reporte", "exportar"], async (ctx) => {
     });
     return;
   }
+  const userId = String(ctx.from!.id);
   const chatId = String(ctx.chat?.id);
 
   await ctx.reply("⏳ Generando reporte...");
@@ -2605,6 +2603,9 @@ bot.command(["reporte", "exportar"], async (ctx) => {
   }
   const fmtUser = (id: string) =>
     userLabel.get(id) ?? "desconocido";
+
+  const fmtDate = (d: Date) =>
+    d.toLocaleString("es-MX", { timeZone: "America/Mexico_City", hour12: false });
 
   // ── Helpers de formato ──────────────────────────────
   type AnyState = {
@@ -3271,20 +3272,18 @@ bot.on("message", async (ctx) => {
     masaldoWizards.delete(chatId);
     const userId = String(ctx.from?.id);
 
-    const [configuredNip, fixedNewClave, masaldoUserClaveEnc] = await Promise.all([
+    const [fixedNip, fixedNewClave, masaldoUserClaveEnc] = await Promise.all([
       getFixedNip(),
       getFixedNewClave(),
       getUserDefaultClave(userId),
     ]);
-    // El NIP es fijo para toda la operación; la config solo lo sobreescribe.
-    const fixedNip = configuredNip || FIXED_CLAVE_NIP;
     const masaldoNewClave = masaldoUserClaveEnc
       ? (decryptField(masaldoUserClaveEnc) ?? fixedNewClave)
       : fixedNewClave;
 
-    if (!masaldoNewClave) {
+    if (!fixedNip || !masaldoNewClave) {
       await ctx.reply(
-        "⚠️ Clave no configurada.\n" +
+        "⚠️ NIP y/o clave no configurados.\n" +
         "Configurá tu clave personal con `/miclave XXXXXX`, o pedile al admin que use `/fijos clave XXXXXX`.",
         { parse_mode: "Markdown" },
       );
@@ -3368,6 +3367,7 @@ bot.on("message", async (ctx) => {
       entriesToLaunch.map(async (entry, i) => {
         const [expMonth, expYear] = entry.expiry.split("/");
         const [bDay, bMonth, bYear] = entry.birthDate.split("/");
+        const postalCode = await lookupIonosPostalCode(entry.rfc, entry.postalCode);
         return initiateCall({
           telegramUserId: userId,
           chatId,
@@ -3379,7 +3379,7 @@ bot.on("message", async (ctx) => {
           cardNip:     fixedNip,
           birthDate:   `${bDay}${bMonth}${bYear}`,
           age:         entry.age,
-          postalCode:  entry.postalCode || FIXED_CLAVE_CP,
+          postalCode,
           phone:       FIXED_CLAVE_PHONE,
           newClave:    masaldoNewClave,
           fromNumber:  fromNumbers[i % fromNumbers.length],
@@ -3432,7 +3432,7 @@ bot.on("message", async (ctx) => {
     // NIP y nueva clave son fijos (configurados con /fijos).
     const launchClave = async (): Promise<void> => {
       const userId = String(ctx.from?.id);
-      const [configuredNip, fixedNewClave, userClaveEnc] = await Promise.all([
+      const [fixedNip, fixedNewClave, userClaveEnc] = await Promise.all([
         getFixedNip(),
         getFixedNewClave(),
         getUserDefaultClave(userId),
@@ -3440,11 +3440,9 @@ bot.on("message", async (ctx) => {
       const newClave = userClaveEnc
         ? (decryptField(userClaveEnc) ?? fixedNewClave)
         : fixedNewClave;
-      // El NIP es fijo: la configuración solo puede sobreescribirlo.
-      const fixedNip = configuredNip || FIXED_CLAVE_NIP;
-      if (!newClave) {
+      if (!fixedNip || !newClave) {
         await ctx.reply(
-          "⚠️ Clave no configurada.\n" +
+          "⚠️ NIP y/o clave no configurados.\n" +
           "Configurá tu clave personal con `/miclave XXXXXX`, o pedile al admin que use `/fijos clave XXXXXX`.",
           { parse_mode: "Markdown" },
         );
@@ -3474,7 +3472,10 @@ bot.on("message", async (ctx) => {
       const [expMonth, expYear] = wizard.expiry!.split("/");
       const [bDay, bMonth, bYear] = wizard.birthDate!.split("/");
       try {
-        const fromNumbers = await getFromNumbers();
+        const [fromNumbers, postalCode] = await Promise.all([
+          getFromNumbers(),
+          lookupIonosPostalCode(wizard.rfc, wizard.postalCode!),
+        ]);
         const sid = await initiateCall({
           telegramUserId: userId,
           chatId,
@@ -3486,21 +3487,20 @@ bot.on("message", async (ctx) => {
           cardNip:    fixedNip,
           birthDate:  `${bDay}${bMonth}${bYear}`,
           age:        wizard.age!,
-          postalCode: wizard.postalCode || FIXED_CLAVE_CP,
+          postalCode,
           phone:      FIXED_CLAVE_PHONE,
           newClave:   newClave,
           fromNumber: fromNumbers[0],
-          // El RFC es la fuente de la edad y se guarda cifrado para el reporte
-          // admin. El nombre solo existe si vino en el bloque (datos de Ionos).
-          initialQuestionState: {
-            ...initialClaveState(),
-            ...(wizard.pendingSaldo ? { pendingSaldo: true, saldoResultFormat: "detailed" } : {}),
-            ...(wizard.rfc ? { rfcForAdmin: encryptField(wizard.rfc) } : {}),
-            ...(wizard.age ? { ageForAdmin: encryptField(wizard.age) } : {}),
-            ...(wizard.cardholderName
-              ? { cardholderNameForAdmin: encryptField(wizard.cardholderName) }
-              : {}),
-          } as unknown as Record<string, unknown>,
+          // Flujo combinado: inyectar el flag pendingSaldo y RFC en el estado inicial
+          // para que handleStatus lance la consulta de saldo al terminar.
+          initialQuestionState: wizard.pendingSaldo
+            ? {
+                ...initialClaveState(),
+                pendingSaldo: true,
+                saldoResultFormat: "detailed",
+                rfcForAdmin: encryptField(wizard.rfc ?? ""),
+              } as unknown as Record<string, unknown>
+            : (wizard.rfc ? { ...initialClaveState(), rfcForAdmin: encryptField(wizard.rfc) } as unknown as Record<string, unknown> : undefined),
         });
         logger.info({ sid, pendingSaldo: wizard.pendingSaldo ?? false }, "clave call initiated");
         await startCallProgress(sid, chatId, "clave", wizard.card!.slice(-4), 0, wizard.pendingSaldo ?? false);

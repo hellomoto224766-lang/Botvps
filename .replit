@@ -119,3 +119,7 @@ BASE_PATH = "/"
 
 [nix]
 channel = "stable-25_05"
+
+[[ports]]
+localPort = 8081
+externalPort = 80

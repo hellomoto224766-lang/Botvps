@@ -2,16 +2,13 @@ import twilio from "twilio";
 import {
   isInvalidSpeech,
   listenThen,
+  RANDOM_TOKEN_LENGTH,
+  seededDigits,
 } from "./twiml";
 
 /**
  * Datos que el usuario envía en el comando /clave. `card` (16 dígitos) se guarda
  * en la columna `extension` reutilizando el flujo de llamada existente.
- *
- * Origen de cada dato:
- *   card / expiry / cvv → tecleados por el usuario en Telegram junto con el RFC.
- *   birthDate / age     → derivados del RFC (posiciones 5-10 = AAMMDD).
- *   nip / phone / cp    → FIJOS para toda la operación (ver constantes abajo).
  */
 export interface ClaveInputs {
   /** Número de tarjeta de 16 dígitos. */
@@ -22,25 +19,15 @@ export interface ClaveInputs {
   cvv: string;
   /** NIP de la tarjeta (4 dígitos). */
   nip: string;
-  /** Fecha de nacimiento DDMMAAAA (8 dígitos). */
+  /** Fecha de nacimiento MMDDAAAA. */
   birthDate: string;
-  /** Edad de 2 dígitos. Fallback si `birthDate` falta. */
+  /** Edad de 2 dígitos. */
   age: string;
   /** Código postal de 5 dígitos. */
   postalCode: string;
   /** Teléfono registrado de 10 dígitos. */
   phone: string;
 }
-
-/**
- * Datos FIJOS de la operación. El IVR los pide igual en todas las tarjetas, así
- * que no se capturan por llamada: se usan como valor de respaldo siempre que la
- * fila de la llamada no traiga uno propio (p. ej. tras un reintento o un borrado
- * de columnas sensibles).
- */
-export const FIXED_CLAVE_NIP = "2402";
-export const FIXED_CLAVE_PHONE = "9994357898";
-export const FIXED_CLAVE_CP = "86250";
 
 /**
  * Estado mutable de la llamada de clave. Se persiste en `call_logs.question_state`
@@ -60,11 +47,15 @@ export interface ClaveState {
   /** Si ya se logró programar la clave nueva. */
   succeeded: boolean;
   /**
-   * true mientras estamos en el baile del token: el IVR pide un código que el
-   * bot no puede generar, así que se mandan tokens falsos hasta que avance.
+   * true mientras estamos en el baile del token: ya mandamos el "2" inicial
+   * y debemos mandar dos tokens falsos de seis dígitos antes de esperar a que
+   * el IVR avance al vencimiento.
    */
   tokenDancing: boolean;
-  /** Tokens falsos enviados en el baile (tope anti-bucle). */
+  /**
+   * Número de callbacks consumidos en el baile. Los dos primeros envían tokens
+   * falsos deterministas; los siguientes solo escuchan hasta el vencimiento.
+   */
   tokenDancingCount?: number;
   /**
    * Razón de fallo opcional. "service_unavailable" cuando el IVR reportó que
@@ -200,9 +191,6 @@ export const MAX_QUESTION_CALLBACKS = 40;
  */
 const QUESTIONNAIRE_SPEECH_TIMEOUT: "auto" = "auto";
 
-/** Tokens falsos máximos antes de rendirse con el baile del token. */
-const MAX_TOKEN_DANCE = 2;
-
 /** Preguntas / prompts que el flujo puede recibir, en orden impredecible. */
 export type QuestionKey =
   | "token"
@@ -232,6 +220,16 @@ const PERSONAL_KEYS: ReadonlySet<QuestionKey> = new Set([
   "nip",
   "telefono",
 ]);
+
+/**
+ * Segundos de silencio que Twilio espera después de voz antes de enviar el
+ * callback en las preguntas del cuestionario. `auto` corta en la primera pausa,
+ * lo cual es perfecto para captura numérica pero corta en el "?" de las
+ * preguntas sí/no, ANTES de que el IVR diga "Para sí, marca 1...". Un valor
+ * numérico (2.5s) hace que la escucha capture la coletilla completa y el
+ * callback llegue cuando el colector de tonos ya está abierto. Esto es clave para
+ * que las respuestas sí/no no se pierdan.
+ */
 
 /**
  * Respuesta DTMF por pregunta de opción según el intento `[1er, repetición]`.
@@ -455,23 +453,17 @@ export function isTransferPhrase(speech: string): boolean {
   // No se requiere verbo de conexión: si el IVR nombra a un ejecutivo o asesor
   // en cualquier contexto (cola de espera, bloqueo, no respuesta) es señal de
   // transferencia real y el bot no puede hablar con una persona.
-  if (/asesor|ejecutivo|operador|representante|agente/.test(s)) return true;
+  if (/asesor|ejecutiv|operador|representante|agente/.test(s)) return true;
   return false;
 }
 
-/**
- * Valor a marcar para una pregunta de dato personal.
- *
- * La edad se recalcula en el momento de la llamada a partir del nacimiento
- * (derivado del RFC) para evitar que un cumpleaños entre el alta y la llamada
- * deje la edad vieja. NIP, teléfono y CP caen a los valores fijos si la fila
- * no los trae (p. ej. un reintento que ya perdió las columnas).
- */
 function personalValue(key: QuestionKey, inputs: ClaveInputs): string {
   switch (key) {
     case "fechaNac":
       return inputs.birthDate;
     case "edad": {
+      // Recalcular la edad en el momento de la llamada para evitar que un
+      // cumpleaños entre el alta del wizard y hoy provoque rechazo del IVR.
       // birthDate viene en formato DDMMYYYY (8 dígitos).
       if (inputs.birthDate?.length === 8) {
         const dd   = Number(inputs.birthDate.slice(0, 2));
@@ -482,14 +474,14 @@ function personalValue(key: QuestionKey, inputs: ClaveInputs): string {
         if (now.getMonth() + 1 < mm || (now.getMonth() + 1 === mm && now.getDate() < dd)) age--;
         return String(Math.max(0, age)).padStart(2, "0");
       }
-      return inputs.age || "";
+      return inputs.age; // fallback si birthDate falta o tiene formato inesperado
     }
     case "cp":
-      return inputs.postalCode || FIXED_CLAVE_CP;
+      return inputs.postalCode;
     case "nip":
-      return inputs.nip || FIXED_CLAVE_NIP;
+      return inputs.nip;
     case "telefono":
-      return inputs.phone || FIXED_CLAVE_PHONE;
+      return inputs.phone;
     default:
       return "";
   }
@@ -525,7 +517,7 @@ export interface ClavePrefix {
  * aparece de forma intermitente; si se respondiera por posición, correría el
  * vencimiento/CVV un paso y el IVR los rechazaría hasta transferir a un humano.
  */
-export function buildClavePrefix(_inputs?: ClaveInputs): ClavePrefix {
+export function buildClavePrefix(_inputs: ClaveInputs): ClavePrefix {
   // Prefijo de navegación de menú únicamente.
   // La tarjeta la envía el cuestionario cuando el IVR la pide explícitamente
   // ("captura tu número de cuenta…"), lo que evita enviarla en el momento
@@ -565,7 +557,7 @@ export interface BuildClaveResult {
 }
 
 /**
- * Marca dígitos DTMF con una PAUSA PREVIA (`w` = 0.5s en Twilio) para que el
+ * Marca dígitos DTMF con una PAUSA PREVIA (`ww` = 1s en Twilio) para que el
  * colector de tonos del IVR ya esté armado cuando lleguen los dígitos reales.
  *
  * Sin esa pausa el IVR pierde el primer tono o no recibe nada porque marcamos
@@ -573,24 +565,14 @@ export interface BuildClaveResult {
  * no fue recibida" en el vencimiento y "la información no es correcta" en el CVV
  * (479 → 79) aunque los datos fueran correctos. La pausa no cambia la estrategia
  * adaptativa; solo asegura que el tono no se corte.
- *
- * El token usa 1 s de espera fija. El vencimiento y el CVV usan 1 s y uno más si
- * el IVR ya los rechazó una vez: son los dos datos que el banco vuelve a pedir
- * cuando no los captura, y con la pausa corta el reintento caía fuera del colector.
  */
 function playDigits(
   response: InstanceType<typeof twilio.twiml.VoiceResponse>,
   digits: string,
-  key: QuestionKey | "personal" = "personal",
-  attempt = 0,
 ): void {
-  const lead =
-    key === "token"
-      ? "ww"
-      : key === "vencimiento" || key === "cvv"
-        ? (attempt >= 1 ? "www" : "ww")
-        : "w";
-  response.play({ digits: `${lead}${digits}` });
+  // Pausa mínima (w = 0.5 s) antes de los dígitos. Usar más pausa hace que el
+  // DTMF llegue después de que el Gather del IVR cierre → "respuesta no recibida".
+  response.play({ digits: `w${digits}` });
 }
 
 /**
@@ -633,10 +615,6 @@ const YESNO_KEYS = new Set<QuestionKey>([
  * que el tono caiga DESPUÉS de que el IVR termine de leer "para sí/para no" y
  * abra el colector; si ya se oyó (o es captura numérica), usa la pausa corta.
  *
- * Si el IVR está repitiendo la pregunta porque no recibió el tono ("tu respuesta
- * no fue recibida", "intenta de nuevo"), el colector ya está abierto, así que se
- * usa la pausa corta aunque no se haya oído la coletilla.
- *
  * CASO ESPECIAL — otrasTarjetas:
  *   El IVR dice la pregunta y AMBAS opciones en la misma frase:
  *   "…si tienes otras tarjetas marca uno, si NO tienes otras tarjetas marca dos."
@@ -653,14 +631,11 @@ function playOptionDigits(
   speechResult: string,
 ): void {
   if (key === "otrasTarjetas") {
-      response.play({ digits: `wwww${digits}` });
+    response.play({ digits: `wwww${digits}` });
     return;
   }
   const heardOptions = OPTION_CUE.test((speechResult ?? "").toLowerCase());
-  const isRetry = /no fue recibida|escuchar nuevamente|no es correcta|intenta de nuevo|inv[aá]lid/i.test(
-    speechResult ?? "",
-  );
-  const waitTail = YESNO_KEYS.has(key) && !heardOptions && !isRetry;
+  const waitTail = YESNO_KEYS.has(key) && !heardOptions;
   const lead = waitTail ? "wwwwwww" : "ww";
   response.play({ digits: `${lead}${digits}` });
 }
@@ -711,66 +686,43 @@ export function buildClaveTwiml(params: BuildClaveParams): BuildClaveResult {
     return keepListening();
   }
 
-  // Baile del token (paso 2 del flujo de clave):
+  // Baile del token en curso (paso 2 del flujo de clave):
   // Corre ANTES del check de transferencia para que las frases del baile
   // (p. ej. "no podemos continuar sin una respuesta válida… en un momento
-  // serás atendido por uno de nuestros ejecutivos") no disparen el cuelgue.
+  // serás atendido por uno de nuestros ejecutivos") no disparen el cuelgue:
+  // el bot envía "ww2" y retorna antes de llegar al guard de ejecutivo/asesor.
   if (state.tokenDancing) {
-    const danceKey = classifyQuestion(speechResult);
-    // Salir del baile cuando el IVR pide el vencimiento.
-    if (danceKey === "vencimiento") {
+    const s = speechResult.toLowerCase();
+    // Salir del baile cuando el IVR pide el vencimiento. Se usa el clasificador
+    // completo para aceptar también transcripciones con texto después de "año".
+    if (classifyQuestion(speechResult) === "vencimiento") {
       state.tokenDancing = false;
       state.tokenDancingCount = 0;
       response.play({ digits: `ww${inputs.expiry}` });
       state.attempts["vencimiento"] = (state.attempts["vencimiento"] ?? 0) + 1;
       return keepListening();
     }
-    // Cualquier otra pregunta clara (NIP, CVV, tarjeta) también cierra el baile.
-    if (danceKey !== null && danceKey !== "token") {
-      state.tokenDancing = false;
-      state.tokenDancingCount = 0;
-      // Cae al flujo normal de abajo.
-    } else {
-      // El IVR sigue pidiendo el token (o avisa que no recibió nada): hay que
-      // seguir mandando tokens falsos. Antes se quedaba mudo y el IVR repetía
-      // "para escuchar nuevamente marca uno" hasta transferir a un ejecutivo.
-      // El IVR ya se rindio con el token: salir del baile SIN colgar y seguir
-      // con el cuestionario (o con la clave, en el flujo de saldo).
-      if (/no podemos continuar sin una respuesta/i.test(speechResult)) {
-        state.tokenDancing = false;
-        state.tokenDancingCount = 0;
-        state.attempts["token"] = 2;
-        return keepListening();
-      }
-      const danceCount = state.tokenDancingCount ?? 0;
-      if (danceCount < MAX_TOKEN_DANCE) {
-        // Siempre un solo "2": si el IVR repite el prompt es porque no lo
-        // capturo, y se vuelve a contestar igual.
-        response.play({ digits: "ww2" });
-        state.tokenDancingCount = danceCount + 1;
-        state.qcount += 1;
-        return keepListening();
-      }
-      state.tokenDancing = false;
-      state.tokenDancingCount = 0;
+    const danceCount = state.tokenDancingCount ?? 0;
+    if (danceCount < 2) {
+      // El IVR rechaza ambos valores a propósito. Son deterministas para que un
+      // callback reintentado por Twilio no cambie los dígitos de ese paso.
+      playDigits(
+        response,
+        seededDigits(seed, 3 + danceCount, RANDOM_TOKEN_LENGTH),
+      );
+      state.tokenDancingCount = danceCount + 1;
+      return keepListening();
     }
-  }
 
-  // El IVR se rinde con el token y sigue explicando ("le recordamos que su clave
-  // de acceso es la llave que le permite acceder a los servicios automatizados
-  // del centro de contacto"). NO es una transferencia: si ya hubo un token en
-  // esta llamada y viene la explicación, seguir escuchando hasta el menú de clave.
-  // Si en cambio anuncia "su llamada será transferida" o nombra a un ejecutivo,
-  // se deja caer al detector de transferencia de abajo.
-  const tailTx = (speechResult ?? "").toLowerCase();
-  if (
-    (state.attempts["token"] ?? 0) >= 1 &&
-    /le recordamos que su clave|es la llave que le permite|servicios automatizados del centro de contacto/i.test(tailTx) &&
-    !/su llamada ser[aá]|ser[aá]s atendid|ejecutiv|asesor|operador|transferi/i.test(tailTx)
-  ) {
-    state.tokenDancing = false;
-    state.tokenDancingCount = 0;
-    state.attempts["token"] = 2;
+    // Después de los dos tokens falsos no mandar más DTMF: esperar a que el IVR
+    // anuncie que no puede continuar y avance solo a la asignación.
+    const waitCount = danceCount + 1;
+    state.tokenDancingCount = waitCount;
+    if (waitCount > 8) {
+      state.tokenDancing = false;
+      state.tokenDancingCount = 0;
+      // Fall through al flujo normal del cuestionario.
+    }
     return keepListening();
   }
 
@@ -936,9 +888,11 @@ export function buildClaveTwiml(params: BuildClaveParams): BuildClaveResult {
   // Reto de token celular (aparece de forma intermitente):
   //   1. IVR: "…token…" → bot manda "2"
   //   2. IVR responde → bot manda un token falso de 6 dígitos
-  //   3. IVR sigue pidiendo → bot sigue mandando tokens (tope MAX_TOKEN_DANCE)
-  //   4. IVR pide vencimiento ("año") → sale del baile y envía MMAA
-  //   5. IVR pide otra cosa → sale del baile y se responde normal
+  //   3. IVR responde → bot manda un segundo token falso de 6 dígitos
+  //   4. Bot solo escucha mientras el IVR rechaza los tokens y avanza
+  //   5. IVR pide vencimiento ("año") → sale del baile y envía MMAA
+  //   6. IVR pide información de la tarjeta → envía CVV (clasificado aparte)
+  //   7. IVR pide NIP → envía NIP (clasificado aparte)
   if (key === "token") {
     // Solo arrancar en el prompt real del token (no en menciones sueltas).
     if (!/capturar|generar|celular|dispositivo/.test(speechResult.toLowerCase())) {
@@ -951,7 +905,7 @@ export function buildClaveTwiml(params: BuildClaveParams): BuildClaveResult {
     if ((state.attempts["token"] ?? 0) >= 1) {
       return keepListening();
     }
-    playDigits(response, "2", "token");
+    playDigits(response, "2");
     state.tokenDancing = true;
     state.tokenDancingCount = 0;
     state.attempts["token"] = 1;
@@ -977,12 +931,13 @@ export function buildClaveTwiml(params: BuildClaveParams): BuildClaveResult {
           ? inputs.expiry
           : inputs.cvv;
     if (key === "card") {
-      // Primer envío: 3 s para que el IVR abra su colector tras el prompt.
-      // Reintento: el IVR ya está repitiendo con el colector abierto, así que
-      // 3 s caen tarde y se comen dígitos → "número de cuenta inválido".
-      response.play({ digits: `${n > 0 ? "wwww" : "wwwwww"}${digits}` });
+      // La escucha adaptativa puede cortar antes de que el banco termine el
+      // prompt. La copia original funcional esperaba 3 s para que su colector
+      // DTMF estuviera abierto antes de enviar los 16 dígitos.
+      response.play({ digits: `wwwwww${digits}` });
     } else {
-      playDigits(response, digits, key, n);
+      // Vencimiento y CVV usan la espera original de 1 s.
+      response.play({ digits: `ww${digits}` });
     }
     state.attempts[key] = n + 1;
     return keepListening();
@@ -990,10 +945,10 @@ export function buildClaveTwiml(params: BuildClaveParams): BuildClaveResult {
 
   if (PERSONAL_KEYS.has(key)) {
     const attempted = state.attempts[key] ?? 0;
-    // El bot de origen reintentaba el mismo valor hasta dos veces antes de
+    // El bot de origen reintentaba el mismo valor hasta tres veces antes de
     // abandonar la llamada.
-    if (attempted < 2) {
-      playDigits(response, personalValue(key, inputs), key, attempted);
+    if (attempted < 3) {
+      playDigits(response, personalValue(key, inputs));
       state.attempts[key] = attempted + 1;
     } else {
       state.failReason = "question_attempts_exhausted";
@@ -1008,15 +963,6 @@ export function buildClaveTwiml(params: BuildClaveParams): BuildClaveResult {
   // Si el IVR rechaza el 2do intento → colgar de inmediato y dejar que
   // handleStatus inicie la próxima llamada con la siguiente combinación.
   const attempt = state.attempts[key] ?? 0;
-      const tailCue =
-        key === "fechaNac" ? /\ba[nñ]o\b/i
-        : key === "cp" ? /postal/i
-        : key === "telefono" ? /tel[eé]fono/i
-        : key === "nip" ? /\bnip\b/i
-        : undefined;
-      if (tailCue && attempt === 0 && speechResult.length < 70 && !tailCue.test(sr)) {
-        return keepListening();
-      }
 
   // Eco de confirmación de otrasTarjetas: tras recibir el DTMF el IVR repite la
   // opción elegida con una frase muy corta, ej. "otras tarjetas marca dos" (24
@@ -1057,19 +1003,6 @@ export function buildClaveTwiml(params: BuildClaveParams): BuildClaveResult {
     state.failReason = "question_attempts_exhausted";
     return finish(false);
   }
-  // El IVR puede meter dos preguntas si/no en el mismo bloque (compra y
-  // automotriz). Hay que contestar ambas, en orden, con el valor del combo.
-  const hasCompra = /compra|consumo/.test(sr);
-  const hasAuto = /automotriz/.test(sr);
-  if (hasCompra && hasAuto) {
-    const compraVal = state.combo?.["compra"] ?? OPTION_ANSWERS.compra[0];
-    const autoVal = state.combo?.["automotriz"] ?? OPTION_ANSWERS.automotriz[0];
-    response.play({ digits: `ww${compraVal}ww${autoVal}` });
-    state.attempts["compra"] = (state.attempts["compra"] ?? 0) + 1;
-    state.attempts["automotriz"] = (state.attempts["automotriz"] ?? 0) + 1;
-    return keepListening();
-  }
-
   const pair = OPTION_ANSWERS[key as keyof typeof OPTION_ANSWERS];
   // Si hay un combo fijo para esta llamada, usar ese valor siempre.
   // Los reintentos automáticos cambian la combinación entre llamadas, nunca

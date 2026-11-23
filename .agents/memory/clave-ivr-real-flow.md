@@ -4,9 +4,9 @@ description: Orden y frases exactas del IVR de asignación de clave, confirmadas
 ---
 
 Menú inicial del IVR (actual):
-- "Obtener o cambiar tu clave de acceso a Banortel, marca 2. Para regresar, captura tu número de cuenta..."
-- El bot debe enviar **2** como primer tono, luego la tarjeta de 16 dígitos. El
-  prefijo antiguo ["5","2",tarjeta] quedó desfasado con el menú actual y
+- "Obtener o cambiar tu clave de acceso a Banortel, marca 1. Para regresar, captura tu número de cuenta..."
+- El bot debe enviar **1** como primer tono, luego la tarjeta de 16 dígitos. El
+  prefijo antiguo ["2","1",tarjeta] quedó desfasado con el menú actual y
   desincronizaba la llamada desde el inicio.
 
 Orden real observado en una grabación de creación ("asignación") de clave exitosa:

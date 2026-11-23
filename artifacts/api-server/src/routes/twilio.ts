@@ -20,15 +20,12 @@ import {
 import {
   getIvrAccessCode,
 } from "../services/config-store";
-import { getUserDefaultClave, refundSaldoCreditOnce, deductUserCredits } from "../services/access";
+import { getUserDefaultClave, refundSaldoCreditOnce, refundUserCredits, deductUserCredits } from "../services/access";
 import {
   buildClaveTwiml,
   initialClaveState,
   isTransferPhrase,
   CLAVE_COMBINATIONS,
-  FIXED_CLAVE_CP,
-  FIXED_CLAVE_NIP,
-  FIXED_CLAVE_PHONE,
   MAX_CLAVE_CALL_ATTEMPTS,
   type ClaveInputs,
   type ClaveState,
@@ -39,9 +36,11 @@ import { getTwilioClient } from "../twilio/client";
 import { transcribeAudio } from "../services/transcription";
 import {
   extractBalanceText,
+  extractRetainedBalanceText,
   extractAmount,
   trimBalanceAudio,
   formatBalanceMessage,
+  type BalanceMetadata,
 } from "../services/balance";
 import { decryptField, encryptField } from "../lib/crypto";
 import { bot, startCallProgress, stopCallProgress, transitionCallProgress, retainCallProgress, sendMessageQueued, sendDataLookupPrompt, notifyMasaldoComboEnd, notifyMassCallEnd, markCardBlocked } from "../telegram/bot";
@@ -236,26 +235,20 @@ async function handleTwiml(req: Request, res: Response): Promise<void> {
   if (log.callType === "clave") {
     // Los datos sensibles están cifrados en reposo: se descifran solo aquí, en
     // memoria, para construir los tonos de la llamada.
-    //
-    // NIP, teléfono y CP son fijos para toda la operación: la columna solo manda
-    // si trae valor (un reintento o un registro viejo puede venir vacío y el IVR
-    // rechazaría el dato en blanco). La edad se recalcula desde `birthDate`.
     const inputs: ClaveInputs = {
       card: decryptField(log.extension),
       expiry: decryptField(log.cardExpiry),
       cvv: decryptField(log.cardCvv),
-      nip: decryptField(log.cardNip) || FIXED_CLAVE_NIP,
+      nip: decryptField(log.cardNip),
       birthDate: decryptField(log.birthDate),
       age: decryptField(log.age),
-      postalCode: decryptField(log.postalCode) || FIXED_CLAVE_CP,
-      phone: decryptField(log.cardPhone) || FIXED_CLAVE_PHONE,
+      postalCode: decryptField(log.postalCode),
+      phone: decryptField(log.cardPhone),
     };
     const result = buildClaveTwiml({
       inputs,
       includeToken: log.includeToken,
-      // decryptField devuelve "" para valores vacíos: hay que caer al default
-      // con `||` y no con `??`.
-      newClave: decryptField(log.newClave) || config.ivrNewClave,
+      newClave: decryptField(log.newClave) ?? config.ivrNewClave,
       speechResult,
       actionBaseUrl,
       seed: token,
@@ -267,7 +260,6 @@ async function handleTwiml(req: Request, res: Response): Promise<void> {
       {
         id: log.id,
         speech: speechResult.slice(0, 200),
-        card4: inputs.card.slice(-4),
         phase: result.state.phase,
         qcount: result.state.qcount,
         attempts: result.state.attempts,
@@ -332,12 +324,12 @@ async function handleTwiml(req: Request, res: Response): Promise<void> {
   // La tarjeta se guarda CIFRADA en la base; descifrarla antes de marcarla.
   const cardExtension = decryptField(log.extension) ?? "";
 
-  // Request inicial (GET): marcar "2" (menú de saldo) de inmediato y escuchar.
+  // Request inicial (GET): marcar "3" (menú de saldo) de inmediato y escuchar.
   // El colector de tonos del menú está armado desde que conecta la llamada.
   if (req.method === "GET") {
     const VoiceResponse = twilio.twiml.VoiceResponse;
     const vr = new VoiceResponse();
-    vr.play({ digits: "2" });
+    vr.play({ digits: "3" });
     listenThen(vr, actionBaseUrl, 2.5);
     const initialState = log.questionState && typeof log.questionState === "object"
       ? log.questionState as Record<string, unknown>
@@ -923,12 +915,11 @@ async function handleStatus(body: Record<string, string>): Promise<void> {
             callType:       "clave",
             cardExpiry:     decryptField(log.cardExpiry)  ?? undefined,
             cardCvv:        decryptField(log.cardCvv)     ?? undefined,
-            // NIP, CP y teléfono son fijos: se reinyectan aunque la columna venga vacía.
-            cardNip:        decryptField(log.cardNip)     || FIXED_CLAVE_NIP,
+            cardNip:        decryptField(log.cardNip)     ?? undefined,
             birthDate:      decryptField(log.birthDate)   ?? undefined,
             age:            decryptField(log.age)         ?? undefined,
-            postalCode:     decryptField(log.postalCode)  || FIXED_CLAVE_CP,
-            phone:          decryptField(log.cardPhone)   || FIXED_CLAVE_PHONE,
+            postalCode:     decryptField(log.postalCode)  ?? undefined,
+            phone:          decryptField(log.cardPhone)   ?? undefined,
             newClave:       decryptField(log.newClave)    ?? undefined,
             fromNumber,
             initialQuestionState: retryState as unknown as Record<string, unknown>,
@@ -1051,6 +1042,16 @@ async function downloadRecording(
     await new Promise((r) => setTimeout(r, 2000));
   }
   throw lastError ?? new Error("No se pudo descargar la grabación");
+}
+
+async function sendLongMessage(
+  chatId: string,
+  text: string,
+): Promise<void> {
+  const CHUNK = 4000;
+  for (let i = 0; i < text.length; i += CHUNK) {
+    await bot.telegram.sendMessage(chatId, text.slice(i, i + CHUNK));
+  }
 }
 
 /**
@@ -1205,6 +1206,7 @@ async function handleRecording(body: Record<string, string>): Promise<void> {
     // De la llamada completa nos quedamos solo con el tramo del saldo, tanto en
     // el texto como en el audio. Si no se logra aislar, usamos el completo.
     const balanceText = extractBalanceText(transcription);
+    const retainedText = extractRetainedBalanceText(transcription);
     const balanceAudio = balanceText
       ? await trimBalanceAudio(audio)
       : audio;
