@@ -19,11 +19,6 @@ function getClient(): OpenAI {
 /**
  * Transcribe un buffer de audio (mp3) a texto en español.
  */
-const DOMAIN_PROMPT = [
-  "Llamada del IVR de Banorte en México.",
-  "Frases típicas: captura tu número de tarjeta, marca los tres últimos números, marca tu NIP, marca tu fecha de nacimiento dos dígitos día dos dígitos mes dos dígitos año, marca tu código postal, marca tu número de teléfono, marca tu CVV, fecha de vencimiento, clave de acceso, token, tu saldo disponible es, pesos y centavos, para continuar marca tres, para hablar con un ejecutivo marca cero.",
-].join(" ");
-
 export async function transcribeAudio(
   buffer: Buffer,
   filename = "recording.mp3",
@@ -32,11 +27,9 @@ export async function transcribeAudio(
   const file = await toFile(buffer, filename, { type: "audio/mpeg" });
   const result = await openai.audio.transcriptions.create({
     file,
-    model: "gpt-4o-transcribe",
+    model: "whisper-1",
     response_format: "json",
     language: "es",
-    prompt: DOMAIN_PROMPT,
-    temperature: 0,
   });
   return result.text ?? "";
 }

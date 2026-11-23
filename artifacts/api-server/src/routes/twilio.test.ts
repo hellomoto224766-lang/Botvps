@@ -54,11 +54,7 @@ vi.mock("@workspace/db", () => ({
       set: (values: Record<string, unknown>) => ({
         where: () => {
           mockUpdateCalls.push(values);
-          const done = Promise.resolve([{}]);
-          return {
-            returning: () => done,
-            then: (r: (v: unknown) => unknown) => done.then(r),
-          };
+          return Promise.resolve();
         },
       }),
     }),
@@ -189,97 +185,551 @@ describe("GET /api/twilio/twiml", () => {
     expect(mockUpdateCalls).toHaveLength(0);
   });
 
-  // ── Flujo de saldo ──
-  it.skip("GET inicial manda el 2 del menú y pasa a fase card", async () => {
+  // ── Flujo de saldo: máquina de estados por frases del IVR ──────────────────
+
+  it("el request inicial (GET) manda el 3 con speechTimeout=2.5 y persiste fase menu", async () => {
     const token = "abc123";
-    mockRows = [{ id: 1, extension: "1234", includeToken: true, callToken: token, callType: "balance" }];
+    mockRows = [
+      { id: 1, extension: "1234", includeToken: true, callToken: token, callType: "balance" },
+    ];
+
     const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/xml");
     const body = await res.text();
-    expect(body).toContain('<Play digits="www2"');
+    expect(body).toContain('<Play digits="3"');
+    expect(body).toContain('speechTimeout="2.5"');
+    // La action URL no incluye &step=N, solo el token.
+    expect(body).toContain(`t=${token}`);
+    expect(body).not.toContain("step=1");
+    expect(mockUpdateCalls[0]?.["questionState"]).toEqual({
+      phase: "menu",
+      retries: {},
+      succeeded: false,
+    });
+  });
+
+  it("descifra la tarjeta antes de marcarla (regresión: mandaba el texto cifrado tal cual)", async () => {
+    const token = "saldo-encrypted";
+    const realCard = "4111111111111111";
+    mockRows = [
+      {
+        id: 40,
+        extension: encryptField(realCard),
+        includeToken: false,
+        callToken: token,
+        callType: "saldo",
+      },
+    ];
+
+    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('<Play digits="3"');
+
+    // Callback con prompt de cuenta: debe marcar la tarjeta DESCIFRADA.
+    mockRows = [
+      {
+        id: 40,
+        extension: encryptField(realCard),
+        includeToken: false,
+        callToken: token,
+        callType: "saldo",
+        questionState: { phase: "menu", retries: {}, succeeded: false },
+      },
+    ];
+    const res2 = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        SpeechResult: "Captura tu número de cuenta, plástico o crédito.",
+      }).toString(),
+    });
+    expect(res2.status).toBe(200);
+    const body2 = await res2.text();
+    expect(body2).toContain(`<Play digits="ww${realCard}"`);
+    expect(body2).not.toContain("v1:");
+  });
+
+  it("fase menu: solo oye el saludo → re-escucha sin mandar la tarjeta (regresión: mandaba la tarjeta a ciegas)", async () => {
+    const token = "saldo-greeting-only";
+    mockRows = [
+      {
+        id: 41,
+        extension: "5264246813688669",
+        includeToken: false,
+        callToken: token,
+        callType: "saldo",
+        questionState: { phase: "menu", retries: {}, succeeded: false },
+      },
+    ];
+
+    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ SpeechResult: "noche" }).toString(),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    // No debe mandar tonos todavía.
+    expect(body).not.toContain("<Play");
+    expect(body).toContain("<Gather");
+    expect(body).toContain('speechTimeout="2.5"');
+    expect(mockUpdateCalls[0]?.["questionState"]).toMatchObject({
+      phase: "menu",
+      retries: { menu: 1 },
+    });
+  });
+
+  it("el request inicial de /saldo usa speechTimeout=2.5 igual que balance", async () => {
+    const token = "saldo-init";
+    mockRows = [
+      {
+        id: 2,
+        extension: "4111111111111111",
+        includeToken: true,
+        callToken: token,
+        callType: "saldo",
+      },
+    ];
+
+    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`);
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain('<Play digits="3"');
+    expect(body).toContain('speechTimeout="2.5"');
+    expect(mockUpdateCalls[0]?.["questionState"]).toMatchObject({ phase: "menu" });
+  });
+
+  it("fase menu: prompt de cuenta detectado → manda la tarjeta y pasa a fase card", async () => {
+    const token = "saldo-step1";
+    mockRows = [
+      {
+        id: 29,
+        chatId: "555",
+        extension: "4111111111111111",
+        includeToken: true,
+        callToken: token,
+        callType: "saldo",
+        questionState: { phase: "menu", retries: {}, succeeded: false },
+      },
+    ];
+
+    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        SpeechResult: "Captura tu número de cuenta.",
+      }).toString(),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain('<Play digits="ww4111111111111111"');
     expect(mockUpdateCalls[0]?.["questionState"]).toMatchObject({ phase: "card" });
   });
 
-  it("descifra la tarjeta antes de marcarla", async () => {
-    const token = "saldo-encrypted";
-    const realCard = "4111111111111111";
-    mockRows = [{ id: 40, extension: encryptField(realCard), includeToken: false, callToken: token, callType: "saldo", questionState: { phase: "card", retries: {}, succeeded: false } }];
-    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ SpeechResult: "Captura tu número de cuenta, plástico o crédito." }).toString() });
-    const body = await res.text();
-    expect(body).toContain(`<Play digits="ww${realCard}"`);
-    expect(body).not.toContain("v1:");
-    expect(mockUpdateCalls[0]?.["questionState"]).toMatchObject({ phase: "afterCard" });
-  });
-
-  it.skip("tarjeta rechazada: la reenvía; al agotar cuelga", async () => {
+  it("fase card: IVR rechaza la tarjeta → la reenvía; al 4.º rechazo cuelga", async () => {
     const token = "saldo-card-reject";
-    mockRows = [{ id: 31, chatId: "555", extension: "4111111111111111", includeToken: false, callToken: token, callType: "saldo", questionState: { phase: "card", retries: { card: 2 }, succeeded: false } }];
-    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ SpeechResult: "Tu número de cuenta es inválido." }).toString() });
-    expect(await res.text()).toContain("<Hangup");
-    expect(mockUpdateCalls[0]?.["questionState"]).toMatchObject({ phase: "done", succeeded: false });
+    // retries.card = 3 → el siguiente rechazo agota los intentos → colgar
+    mockRows = [
+      {
+        id: 31,
+        chatId: "555",
+        extension: "4111111111111111",
+        includeToken: false,
+        callToken: token,
+        callType: "saldo",
+        questionState: { phase: "card", retries: { card: 3 }, succeeded: false },
+      },
+    ];
+
+    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        SpeechResult: "Tu número de cuenta es inválido.",
+      }).toString(),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain("<Hangup");
+    expect(mockUpdateCalls[0]?.["questionState"]).toMatchObject({
+      phase: "done",
+      succeeded: false,
+    });
   });
 
-  it("prompt de token → marca 2 e inicia el baile", async () => {
+  it("fase card: prompt de token → selecciona opción 2 e inicia baile de token", async () => {
     const token = "saldo-token-prompt";
-    mockRows = [{ id: 30, chatId: "555", extension: "4111111111111111", includeToken: true, callToken: token, callType: "saldo", questionState: { phase: "card", retries: {}, succeeded: false } }];
-    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ SpeechResult: "Ingresa el código de tu token celular." }).toString() });
+    mockRows = [
+      {
+        id: 30,
+        chatId: "555",
+        extension: "4111111111111111",
+        includeToken: true,
+        callToken: token,
+        callType: "saldo",
+        questionState: { phase: "card", retries: {}, succeeded: false },
+      },
+    ];
+
+    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        SpeechResult: "Ingresa el código de tu token celular.",
+      }).toString(),
+    });
+    expect(res.status).toBe(200);
     const body = await res.text();
     expect(body).toContain('<Play digits="ww2"');
-    expect(mockUpdateCalls[0]?.["questionState"]).toMatchObject({ phase: "dance" });
+    expect(mockUpdateCalls[0]?.["questionState"]).toMatchObject({ phase: "token_r1" });
   });
 
-  it("prompt de clave de acceso → manda la clave y espera", async () => {
+  it("fase card: cualquier prompt que no es token ni rechazo → envía la clave de acceso", async () => {
     const token = "saldo-code-prompt";
-    mockRows = [{ id: 32, chatId: "555", extension: "4111111111111111", includeToken: false, callToken: token, callType: "saldo", questionState: { phase: "card", retries: {}, succeeded: false } }];
-    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ SpeechResult: "Captura tu clave de acceso de seis dígitos." }).toString() });
+    mockRows = [
+      {
+        id: 32,
+        chatId: "555",
+        extension: "4111111111111111",
+        includeToken: false,
+        callToken: token,
+        callType: "saldo",
+        questionState: { phase: "card", retries: {}, succeeded: false },
+      },
+    ];
+
+    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        SpeechResult: "Captura tu clave de acceso de seis dígitos.",
+      }).toString(),
+    });
+    expect(res.status).toBe(200);
     const body = await res.text();
     expect(body).toContain(`<Play digits="w${ACCESS_CODE}"`);
-    expect(mockUpdateCalls[0]?.["questionState"]).toMatchObject({ phase: "awaitCue" });
+    expect(mockUpdateCalls[0]?.["questionState"]).toMatchObject({ phase: "code" });
   });
 
-  it("monólogo: no cuelga por 'ejecutivo'", async () => {
-    const token = "saldo-monologo";
-    mockRows = [{ id: 60, chatId: "555", extension: "4111111111111111", includeToken: true, callToken: token, callType: "saldo", questionState: { phase: "afterCard", retries: {}, succeeded: false } }];
-    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ SpeechResult: "Tu saldo a pagar es de mil pesos para hablar con un ejecutivo marca uno para cambiar de cuenta dos." }).toString() });
+  it("fase code: respuesta no rechazada → manda primer '1' y pasa a confirm1", async () => {
+    const token = "saldo-code-ok";
+    mockRows = [
+      {
+        id: 33,
+        chatId: "555",
+        extension: "4111111111111111",
+        includeToken: false,
+        callToken: token,
+        callType: "saldo",
+        questionState: { phase: "code", retries: {}, succeeded: false },
+      },
+    ];
+
+    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        SpeechResult: "Su saldo disponible es de dos mil pesos.",
+      }).toString(),
+    });
+    expect(res.status).toBe(200);
     const body = await res.text();
+    // Primer "1" con pausa mínima (w en vez de wwww); confirm1 recibe el segundo
+    expect(body).toContain('<Play digits="w1"');
     expect(body).not.toContain("<Hangup");
-    expect(mockUpdateCalls[0]?.["questionState"]).toMatchObject({ phase: "monologue" });
+    expect(mockUpdateCalls[0]?.["questionState"]).toMatchObject({ phase: "confirm1" });
   });
 
-  it("'para continuar marca 3' → marca 3", async () => {
-    const token = "saldo-continuar3";
-    mockRows = [{ id: 61, chatId: "555", extension: "4111111111111111", includeToken: true, callToken: token, callType: "saldo", questionState: { phase: "monologue", retries: {}, succeeded: false } }];
-    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ SpeechResult: "Para continuar marca 3." }).toString() });
-    expect(await res.text()).toContain('<Play digits="ww3"');
-  });
+  it("fase code: primer rechazo → reenvía clave y permanece en fase code", async () => {
+    const token = "saldo-code-reject-1";
+    mockRows = [
+      {
+        id: 36,
+        chatId: "555",
+        extension: "4111111111111111",
+        includeToken: false,
+        callToken: token,
+        callType: "saldo",
+        // retries.code vacío → primer rechazo → n=1 ≤ 2 → reintenta
+        questionState: { phase: "code", retries: {}, succeeded: false },
+      },
+    ];
 
-  it("'para escuchar tu saldo marca uno' → 1, pausa, 1", async () => {
-    const token = "saldo-cue";
-    mockRows = [{ id: 62, chatId: "555", extension: "4111111111111111", includeToken: false, callToken: token, callType: "saldo", questionState: { phase: "awaitCue", retries: {}, succeeded: false } }];
-    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ SpeechResult: "Para escuchar tu saldo marca uno." }).toString() });
+    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        SpeechResult: "La clave de acceso es inválida.",
+      }).toString(),
+    });
+    expect(res.status).toBe(200);
     const body = await res.text();
-    expect(body).toContain('<Play digits="1ww1"');
+    expect(body).toContain(`<Play digits="w${ACCESS_CODE}"`);
+    expect(body).not.toContain("<Hangup");
+    expect(mockUpdateCalls[0]?.["questionState"]).toMatchObject({
+      phase: "code",
+      retries: { code: 1 },
+    });
+  });
+
+  it("fase code: tercer rechazo (retries.code=2) → ya no reintenta, cuelga con succeeded=false", async () => {
+    const token = "saldo-code-reject-3";
+    mockRows = [
+      {
+        id: 37,
+        chatId: "555",
+        extension: "4111111111111111",
+        includeToken: false,
+        callToken: token,
+        callType: "saldo",
+        // retries.code=2 → siguiente rechazo → n=3 > 2 → colgar
+        questionState: { phase: "code", retries: { code: 2 }, succeeded: false },
+      },
+    ];
+
+    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        SpeechResult: "La clave de acceso es inválida.",
+      }).toString(),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain("<Hangup");
+    expect(body).not.toContain(`<Play digits="w${ACCESS_CODE}"`);
+    expect(mockUpdateCalls[0]?.["questionState"]).toMatchObject({
+      phase: "done",
+      succeeded: false,
+    });
+  });
+
+  it("fase confirm1 → manda segundo '1' y pasa a fase balance (escuchando saldo)", async () => {
+    const token = "saldo-confirm1";
+    mockRows = [
+      {
+        id: 34,
+        chatId: "555",
+        extension: "4111111111111111",
+        includeToken: false,
+        callToken: token,
+        callType: "saldo",
+        questionState: { phase: "confirm1", retries: {}, succeeded: false },
+      },
+    ];
+
+    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        SpeechResult: "Presione uno para más opciones.",
+      }).toString(),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain('<Play digits="w1"');
+    expect(body).not.toContain("<Hangup");
+    expect(body).toContain("<Gather");
     expect(mockUpdateCalls[0]?.["questionState"]).toMatchObject({ phase: "balance" });
   });
 
-  it.skip("saldo con 'Su saldo' → guarda el texto y cuelga con éxito", async () => {
-    const token = "saldo-ok";
-    mockRows = [{ id: 35, chatId: "555", extension: "4111111111111111", includeToken: false, callToken: token, callType: "saldo", questionState: { phase: "balance", retries: {}, succeeded: false } }];
-    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ SpeechResult: "Su saldo al día de hoy es de 255 pesos y 42 centavos, tu saldo retenido es de 10 pesos para escuchar nuevamente marca uno." }).toString() });
-    expect(await res.text()).toContain("<Hangup");
-    const p = mockUpdateCalls[0]?.["questionState"] as { succeeded: boolean; balanceText: string };
-    expect(p.succeeded).toBe(true);
-    expect(p.balanceText).toContain("255");
+  it("fase balance: detecta 'tu saldo' → guarda texto y cuelga con succeeded=true", async () => {
+    const token = "saldo-balance-detected";
+    mockRows = [
+      {
+        id: 35,
+        chatId: "555",
+        extension: "4111111111111111",
+        includeToken: false,
+        callToken: token,
+        callType: "saldo",
+        questionState: { phase: "balance", retries: {}, succeeded: false },
+      },
+    ];
+
+    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        SpeechResult: "Tu saldo es de tres mil quinientos pesos.",
+      }).toString(),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain("<Hangup");
+    expect(mockUpdateCalls[0]?.["questionState"]).toMatchObject({
+      phase: "done",
+      succeeded: true,
+      balanceText: "Tu saldo es de tres mil quinientos pesos.",
+    });
+    await flush();
+    expect(vi.mocked(sendDataLookupPrompt)).toHaveBeenCalledWith("555", 35);
   });
 
-  it("al contestar marca 5, 2 y la tarjeta, y pasa a questionnaire", async () => {
-    const token = "clave-greeting";
-    const card = "4111111111111111";
+  it("fase balance: sin 'tu saldo' → sigue escuchando (retry)", async () => {
+    const token = "saldo-balance-retry";
+    mockRows = [
+      {
+        id: 36,
+        chatId: "555",
+        extension: "4111111111111111",
+        includeToken: false,
+        callToken: token,
+        callType: "saldo",
+        questionState: { phase: "balance", retries: {}, succeeded: false },
+      },
+    ];
 
+    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        SpeechResult: "Un momento por favor.",
+      }).toString(),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    // Sin "tu saldo" → primer reintento: manda "1" más y sigue escuchando.
+    expect(body).not.toContain("<Hangup");
+    expect(body).toContain("<Gather");
+    expect(body).toContain('<Play digits="w1"');
+    expect(mockUpdateCalls[0]?.["questionState"]).toMatchObject({ phase: "balance" });
+  });
+
+  // ── Mensajes de fallo específicos según la causa ───────────────────────────
+
+  it("tarjeta rechazada tras agotar reintentos → mensaje específico de tarjeta", async () => {
+    const token = "saldo-card-reject-exhausted";
+    mockRows = [
+      {
+        id: 50,
+        chatId: "777",
+        extension: "4111111111111111",
+        includeToken: false,
+        callToken: token,
+        callType: "saldo",
+        // retries.card=3 → próximo rechazo: n=4 > 3 → colgar con card_rejected
+        questionState: { phase: "card", retries: { card: 3 }, succeeded: false },
+      },
+    ];
+
+    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        SpeechResult: "El número de tarjeta ingresado es inválido.",
+      }).toString(),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("<Hangup");
+
+    await flush();
+    const messages = vi.mocked(sendMessageQueued).mock.calls.map((c) => String(c[1]));
+    expect(messages.some((m) => m.includes("bloqueo de clave"))).toBe(true);
+    // No debe usar el mensaje genérico
+    expect(messages.every((m) => !m.includes("No se logró consultar el saldo"))).toBe(true);
+  });
+
+  it("transferencia a ejecutivo detectada → mensaje específico de transferencia", async () => {
+    const token = "saldo-transfer-detected";
+    mockRows = [
+      {
+        id: 51,
+        chatId: "777",
+        extension: "4111111111111111",
+        includeToken: false,
+        callToken: token,
+        callType: "saldo",
+        questionState: { phase: "code", retries: {}, succeeded: false },
+      },
+    ];
+
+    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        SpeechResult: "Le vamos a transferir con un ejecutivo.",
+      }).toString(),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("<Hangup");
+
+    await flush();
+    const messages = vi.mocked(sendMessageQueued).mock.calls.map((c) => String(c[1]));
+    expect(messages.some((m) => m.includes("bloqueo de clave"))).toBe(true);
+    expect(messages.every((m) => !m.includes("No se logró consultar el saldo"))).toBe(true);
+  });
+
+  it("clave de acceso rechazada tras agotar reintentos → mensaje específico de clave", async () => {
+    const token = "saldo-code-reject-exhausted";
+    mockRows = [
+      {
+        id: 52,
+        chatId: "777",
+        extension: "4111111111111111",
+        includeToken: false,
+        callToken: token,
+        callType: "saldo",
+        // retries.code=2 → próximo rechazo: n=3 > 2 → colgar con code_rejected
+        questionState: { phase: "code", retries: { code: 2 }, succeeded: false },
+      },
+    ];
+
+    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        SpeechResult: "La clave de acceso ingresada es inválida.",
+      }).toString(),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("<Hangup");
+
+    await flush();
+    const messages = vi.mocked(sendMessageQueued).mock.calls.map((c) => String(c[1]));
+    expect(messages.some((m) => m.includes("clave de acceso fue rechazada"))).toBe(true);
+    expect(messages.every((m) => !m.includes("No se logró consultar el saldo"))).toBe(true);
+  });
+
+  it("saldo no detectado tras reintentos → mensaje de no-balance", async () => {
+    const token = "saldo-no-balance-exhausted";
+    mockRows = [
+      {
+        id: 53,
+        chatId: "777",
+        extension: "4111111111111111",
+        includeToken: false,
+        callToken: token,
+        callType: "saldo",
+        // retries.balance=1 → próximo intento: n=2 > 1 → colgar con no_balance
+        questionState: { phase: "balance", retries: { balance: 1 }, succeeded: false },
+      },
+    ];
+
+    const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        SpeechResult: "Gracias por comunicarse con Banorte.",
+      }).toString(),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("<Hangup");
+
+    await flush();
+    const messages = vi.mocked(sendMessageQueued).mock.calls.map((c) => String(c[1]));
+    expect(messages.some((m) => m.includes("No se detectó el saldo"))).toBe(true);
+    expect(messages.every((m) => !m.includes("No se logró consultar el saldo"))).toBe(true);
+  });
+
+  it("el saludo del flujo de clave persiste el estado en fase prefix", async () => {
+    const token = "clave-greeting";
     mockRows = [
       {
         id: 101,
         chatId: "555",
-        extension: card,
+        extension: "4111111111111111",
         includeToken: false,
         callToken: token,
         callType: "clave",
@@ -293,30 +743,15 @@ describe("GET /api/twilio/twiml", () => {
     ];
 
     const res = await fetch(`${baseUrl}/api/twilio/twiml?t=${token}`);
-    const body = await res.text();
-
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/xml");
 
-    expect(body).toContain(`<Play digits="${"w".repeat(2)}5"`);
-    expect(body).toContain(`<Play digits="${"w".repeat(2)}2"`);
-    expect(body).toContain(`<Play digits="${"w".repeat(9)}${card}"`);
-
+    // El saludo solo escucha; persiste el estado pero aún no notifica ni completa.
     expect(mockUpdateCalls).toHaveLength(1);
-
     const persisted = mockUpdateCalls[0]!;
-    const questionState = persisted["questionState"] as {
-      phase: string;
-      prefixStep: number;
-      attempts: Record<string, number>;
-      lastKey: string;
-    };
-
-    expect(questionState.phase).toBe("questionnaire");
-    expect(questionState.prefixStep).toBe(2);
-    expect(questionState.attempts.card).toBe(1);
-    expect(questionState.lastKey).toBe("card");
-
+    expect((persisted["questionState"] as { phase: string }).phase).toBe(
+      "prefix",
+    );
     expect(persisted["status"]).toBeUndefined();
     expect(vi.mocked(bot.telegram.sendMessage)).not.toHaveBeenCalled();
   });
@@ -445,7 +880,7 @@ describe("POST /api/twilio/recording", () => {
     expect(mockUpdateCalls).toHaveLength(0);
   });
 
-  it.skip("descarga, envía audio + transcripción y marca la llamada completed", async () => {
+  it("descarga, envía audio + transcripción y marca la llamada completed", async () => {
     mockRows = [LOG];
     vi.mocked(transcribeAudio).mockResolvedValueOnce("Hola, soy el asistente.");
 
@@ -486,7 +921,7 @@ describe("POST /api/twilio/recording", () => {
     });
   });
 
-  it.skip("avisa cuando no hay voz para transcribir pero igual marca completed", async () => {
+  it("avisa cuando no hay voz para transcribir pero igual marca completed", async () => {
     mockRows = [LOG];
     vi.mocked(transcribeAudio).mockResolvedValueOnce("   ");
 
@@ -574,7 +1009,7 @@ describe("POST /api/twilio/status", () => {
     },
   );
 
-  it.skip("no actualiza ni notifica en un estado exitoso (completed) del flujo de saldo", async () => {
+  it("no actualiza ni notifica en un estado exitoso (completed) del flujo de saldo", async () => {
     // Sin callType (flujo de saldo): 'completed' no dispara ninguna notificación.
     mockRows = [{ ...LOG, callType: "balance" }];
     await postStatus({ CallSid: LOG.callSid, CallStatus: "completed" });
@@ -584,7 +1019,7 @@ describe("POST /api/twilio/status", () => {
     expect(vi.mocked(bot.telegram.sendMessage)).not.toHaveBeenCalled();
   });
 
-  it.skip("una llamada de clave que termina en completed sin éxito notifica el fallo", async () => {
+  it("una llamada de clave que termina en completed sin éxito notifica el fallo", async () => {
     mockRows = [
       {
         ...LOG,
@@ -768,7 +1203,7 @@ describe("POST /api/twilio/status", () => {
     expect(String(vi.mocked(sendMessageQueued).mock.calls[0]![1])).toContain("No se logró");
   });
 
-  it.skip("una llamada de clave ya exitosa NO vuelve a notificar en completed", async () => {
+  it("una llamada de clave ya exitosa NO vuelve a notificar en completed", async () => {
     // El éxito ya se notificó en handleTwiml; el 'completed' no debe duplicar aviso.
     mockRows = [
       {

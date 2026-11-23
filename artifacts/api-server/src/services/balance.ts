@@ -216,11 +216,11 @@ export function formatBalanceMessage(raw: string, cardPrefix?: string, metadata?
 export function extractBalanceText(full: string): string {
   const text = (full ?? "").trim();
   if (!text) return "";
-  const match = /\b(?:tu|su)\s+saldo\b/i.exec(text);
+  const match = /\btu\s+saldo\b/i.exec(text);
   if (!match) return "";
   const start = match.index;
   const tail = text.slice(start);
-  const retained = /\b(?:tu|su)\s+saldo\s+retenido\b/i.exec(tail);
+  const retained = /\btu\s+saldo\s+retenido\b/i.exec(tail);
   const end = retained ? retained.index : tail.length;
   return tail.slice(0, end).trim();
 }
