@@ -1007,8 +1007,8 @@ export function buildClaveTwiml(params: BuildClaveParams): BuildClaveResult {
       // DTMF estuviera abierto antes de enviar los 16 dígitos.
       response.play({ digits: `${attempt === 0 ? "wwwwww" : "wwww"}${digits}` });
     } else {
-      // Vencimiento y CVV usan la espera original de 1 s.
-      response.play({ digits: `ww${digits}` });
+      // Vencimiento y CVV también necesitan esperar a que abra el colector.
+      response.play({ digits: `${attempt === 0 ? "wwwwww" : "wwww"}${digits}` });
     }
     state.attempts[key] = attempt + 1;
     return keepListening();
