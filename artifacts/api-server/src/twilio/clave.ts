@@ -656,12 +656,12 @@ function playOptionDigits(
 const PROMPT_END: Partial<Record<QuestionKey, RegExp>> = {
   token: /dispositivo|celular|token/i,
   card: /d[eé]bito|cr[eé]dito|16\s+d[ií]gitos|pl[aá]stico|tarjeta/i,
-  vencimiento: /mes\s+y\s+a[nñ]o|mes.*a[nñ]o/i,
+  vencimiento: /dos\s+d[ií]gitos\s+para\s+el\s+a[nñ]o\s*[.?!]?$/i,
   cvv: /tres\s+(?:[uú]ltimos|d[ií]gitos)|parte\s+posterior|c[oó]digo\s+de\s+seguridad/i,
   cp: /cinco\s+d[ií]gitos|c[oó]digo\s+postal/i,
   telefono: /(?:10|diez)\s+d[ií]gitos|tel[eé]fono/i,
   nip: /cuatro\s+d[ií]gitos|nip/i,
-  fechaNac: /d[ií]a|mes|a[nñ]o/i,
+  fechaNac: /cuatro\s+d[ií]gitos\s+para\s+el\s+a[nñ]o|para\s+el\s+a[nñ]o\s*[.?!]?$/i,
   cuantasTarjetas: /cu[aá]ntas\s+tarjetas|n[uú]mero\s+de\s+tarjetas/i,
 };
 
