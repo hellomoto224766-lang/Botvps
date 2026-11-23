@@ -404,7 +404,7 @@ async function handleTwiml(req: Request, res: Response): Promise<void> {
   // grabación puntual vía la API REST de Twilio. Así solo se graba el anuncio
   // del saldo (máximo 15 s), no toda la llamada. La grabación llega luego al
   // webhook /api/twilio/recording igual que la grabación completa de otros flujos.
-  if (result.state.phase === "balance" && prevSaldoPhase === "confirm1" && log.callSid) {
+  if (result.state.phase === "balance" && prevSaldoPhase === "awaitCue" && log.callSid) {
     void getTwilioClient()
       .calls(log.callSid)
       .recordings.create({

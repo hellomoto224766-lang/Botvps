@@ -5,7 +5,7 @@ export const LISTEN = {
   language: "es-MX",
   speechTimeout: "auto" as const,
   /** Silencio máximo antes de disparar el callback igual. */
-  timeout: 20,
+  timeout: 15,
 } as const;
 
 /** Cantidad de dígitos del número al azar que se marca como "token" falso. */
