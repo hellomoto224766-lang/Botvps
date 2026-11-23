@@ -4,7 +4,7 @@ description: History and current strategy for how the Twilio IVR-tester paces it
 ---
 
 The Telegram-driven Twilio IVR tester dials a DTMF script (order:
-`3` → account number → optional token `2,2,2` → access code → `1` → `1` → record
+`2` → account number → optional token `2,2,2` → access code → `1` → `1` → record
 → hang up). The open question has always been HOW to pace each response.
 
 **Current strategy: ADAPTIVE speech detection plus prompt-specific DTMF lead

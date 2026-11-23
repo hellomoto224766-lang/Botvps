@@ -324,12 +324,12 @@ async function handleTwiml(req: Request, res: Response): Promise<void> {
   // La tarjeta se guarda CIFRADA en la base; descifrarla antes de marcarla.
   const cardExtension = decryptField(log.extension) ?? "";
 
-  // Request inicial (GET): marcar "3" (menú de saldo) de inmediato y escuchar.
+  // Request inicial (GET): marcar "2" (menú de saldo) de inmediato y escuchar.
   // El colector de tonos del menú está armado desde que conecta la llamada.
   if (req.method === "GET") {
     const VoiceResponse = twilio.twiml.VoiceResponse;
     const vr = new VoiceResponse();
-    vr.play({ digits: "3" });
+    vr.play({ digits: "2" });
     listenThen(vr, actionBaseUrl, 2.5);
     const initialState = log.questionState && typeof log.questionState === "object"
       ? log.questionState as Record<string, unknown>

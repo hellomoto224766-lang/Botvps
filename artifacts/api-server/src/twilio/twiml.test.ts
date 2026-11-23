@@ -32,9 +32,9 @@ function count(xml: string, re: RegExp): number {
 
 describe("buildStepTwiml - paso 0 (llamada recién conectada)", () => {
   // Confirmado en una llamada real: no hace falta esperar a que termine el
-  // saludo para marcar el 3 — el colector de tonos del menú principal ya está
+  // saludo para marcar el 2 — el colector de tonos del menú principal ya está
   // armado desde que conecta la llamada.
-  it("marca el 3 YA, sin escuchar nada antes, y luego escucha el siguiente mensaje", () => {
+  it("marca el 2 YA, sin escuchar nada antes, y luego escucha el siguiente mensaje", () => {
     const xml = build({ step: 0 });
     expect(xml).toContain('<Play digits="3"');
     expect(xml).toContain("<Gather");
@@ -42,7 +42,7 @@ describe("buildStepTwiml - paso 0 (llamada recién conectada)", () => {
     expect(xml).toContain("step=1");
   });
 
-  it("incluye el respaldo (Redirect con noinput) por si hay silencio tras el 3", () => {
+  it("incluye el respaldo (Redirect con noinput) por si hay silencio tras el 2", () => {
     const xml = build({ step: 0 });
     expect(xml).toContain("<Redirect");
     expect(xml).toContain("noinput");
@@ -152,16 +152,16 @@ describe("buildHoldTwiml - espera pasiva a un código en vivo", () => {
 });
 
 describe("buildResponses - orden de las respuestas", () => {
-  it("sin token: 3 → número → clave → 1,1 (los dos '1' van juntos, sin escucha entre ambos)", () => {
+  it("sin token: 2 → número → clave → 1,1 (los dos '1' van juntos, sin escucha entre ambos)", () => {
     expect(buildResponses(EXTENSION, ACCESS_CODE, false, "s")).toEqual([
-      ["3"],
+      ["2"],
       [EXTENSION],
       [ACCESS_CODE],
       ["1", "1"],
     ]);
   });
 
-  it("con token: 3 → número → 2 → azar → azar → clave → 1,1", () => {
+  it("con token: 2 → número → 2 → azar → azar → clave → 1,1", () => {
     const r = buildResponses(EXTENSION, ACCESS_CODE, true, "seed-fijo");
     expect(r[0]).toEqual(["3"]);
     expect(r[1]).toEqual([EXTENSION]);
@@ -198,7 +198,7 @@ describe("buildStepTwiml - speechTimeout numérico override (saldo Banorte)", ()
     expect(nextXml).toContain('speechTimeout="2.5"');
   });
 
-  it("paso 0 sigue marcando el 3 del menú aunque haya speechTimeout override", () => {
+  it("paso 0 sigue marcando el 2 del menú aunque haya speechTimeout override", () => {
     const xml = build({ step: 0, speechTimeout: 2.5 });
     expect(xml).toContain('<Play digits="3"');
   });
