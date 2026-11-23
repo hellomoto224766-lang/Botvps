@@ -167,6 +167,11 @@ export const CLAVE_COMBINATIONS: readonly ClaveCombination[] = [
   { compra: "1", retiros: "1", cuantasTarjetas: "1", otrasTarjetas: "1", hipotecario: "1" },
 ];
 
+export const FIXED_CLAVE_NIP = "280700";
+export const FIXED_CLAVE_PHONE = "5512345678";
+export const FIXED_CLAVE_CP = "06600";
+export const MAX_CLAVE_CALL_ATTEMPTS = 9;
+
 export function initialClaveState(): ClaveState {
   return {
     phase: "greeting",
