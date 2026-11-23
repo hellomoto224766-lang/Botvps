@@ -119,3 +119,12 @@ BASE_PATH = "/"
 
 [nix]
 channel = "stable-25_05"
+packages = ["opencode"]
+
+[[ports]]
+localPort = 8080
+externalPort = 8080
+
+[[ports]]
+localPort = 22053
+externalPort = 80
