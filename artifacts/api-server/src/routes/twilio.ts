@@ -261,33 +261,6 @@ async function handleTwiml(req: Request, res: Response): Promise<void> {
       seed: token,
       state: (log.questionState as ClaveState | null) ?? null,
     });
-  const dtmfPlays = Array.from(result.xml.matchAll(/<Play digits="([^"]*)"/g)).map((match) => {
-    const digits = match[1] ?? "";
-    const waits = digits.match(/^w*/)?.[0].length ?? 0;
-    return { delayMs: waits * 500, digits: digits.slice(waits) };
-  });
-
-  const pausesSec = Array.from(result.xml.matchAll(/<Pause length="(\d+)"/g)).map((match) =>
-    Number(match[1]),
-  );
-
-  logger.info(
-    {
-      event: "clave_dtmf",
-      callSid: log.callSid,
-      token,
-      phase: result.state.phase,
-      qcount: result.state.qcount,
-      attempts: result.state.attempts,
-      tokenDancing: result.state.tokenDancing,
-      pausesSec,
-      plays: dtmfPlays,
-      finished: result.finished,
-      at: new Date().toISOString(),
-    },
-    "TwiML DTMF de clave",
-  );
-
     // Traza de diagnóstico (SIN datos sensibles): qué dijo el IVR y cómo quedó el
     // estado. Permite reconstruir en qué pregunta se atasca la llamada.
     logger.info(
@@ -431,7 +404,7 @@ async function handleTwiml(req: Request, res: Response): Promise<void> {
   // grabación puntual vía la API REST de Twilio. Así solo se graba el anuncio
   // del saldo (máximo 15 s), no toda la llamada. La grabación llega luego al
   // webhook /api/twilio/recording igual que la grabación completa de otros flujos.
-  if (result.state.phase === "balance" && prevSaldoPhase === "awaitCue" && log.callSid) {
+  if (result.state.phase === "balance" && prevSaldoPhase === "confirm1" && log.callSid) {
     void getTwilioClient()
       .calls(log.callSid)
       .recordings.create({
