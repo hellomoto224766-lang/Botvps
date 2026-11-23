@@ -654,7 +654,7 @@ function playOptionDigits(
  * La ruta persiste `result.state` antes de responder.
  */
 const PROMPT_END: Partial<Record<QuestionKey, RegExp>> = {
-  token: /dispositivo|celular|token/i,
+  token: /celular\s*[.?!]?$|token\s*[.?!]?$|(?:continuar|marque|marca)\s*2\s*[.?!]?$/i,
   card: /d[eé]bito|cr[eé]dito|16\s+d[ií]gitos|pl[aá]stico|tarjeta/i,
   vencimiento: /dos\s+d[ií]gitos\s+para\s+el\s+a[nñ]o\s*[.?!]?$/i,
   cvv: /tres\s+(?:[uú]ltimos|d[ií]gitos)|parte\s+posterior|c[oó]digo\s+de\s+seguridad/i,
