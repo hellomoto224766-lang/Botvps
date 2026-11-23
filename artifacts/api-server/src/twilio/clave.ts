@@ -185,7 +185,7 @@ export function initialClaveState(): ClaveState {
 }
 
 /** Tope de callbacks del cuestionario para no quedar en bucle infinito. */
-export const MAX_QUESTION_CALLBACKS = 40;
+export const MAX_QUESTION_CALLBACKS = 30;
 
 /**
  * Lógica del bot de origen: usar el VAD adaptativo de Twilio. Los prompts de
@@ -247,20 +247,15 @@ const OPTION_ANSWERS: Record<
   | "tarjetasCredito"
   | "cuantasTarjetas"
   | "otrasTarjetas"
-  | "compra"
-  | "otraCompra"
-  | "hipotecario"
-  | "automotriz",
+  | "compras"
+  | "hipotecario",
   readonly [string, string]
 > = {
-  retiros:         ["0", "0"],
-  tarjetasCredito: ["2", "2"],
-  cuantasTarjetas: ["0", "0"],
-  otrasTarjetas:   ["2", "2"],
-  compra:          ["2", "2"],
-  otraCompra:      ["2", "2"],
-  hipotecario:     ["2", "2"],
-  automotriz:      ["2", "2"],
+  retiros:         ["1", "1"],
+  tarjetasCredito:  ["2","3"], cuantasTarjetas: ["1", "2"],
+  otrasTarjetas:   ["2", "3"],
+  compras:         ["2", "3"],
+  hipotecario:     ["2", "3"],
 };
 
 /**
