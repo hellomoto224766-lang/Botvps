@@ -107,7 +107,7 @@ export function buildSaldoTwiml(params: {
   };
 
   const sendCode = (): BuildSaldoResult => {
-    response.play({ digits: `wwww240200{inputs.accessCode}` });
+    response.play({ digits: `wwww2w4w0w2w0w0{inputs.accessCode}` });
     state.phase = "awaitCue";
     listen();
     return go();
@@ -168,14 +168,14 @@ export function buildSaldoTwiml(params: {
     case "card": {
       if (REJECTED.test(s) && !CARD.test(s)) {
         if (!retry("card", 2)) return finish(false, "card_rejected");
-        response.play({ digits: `wwwwww${inputs.card}` });
+        response.play({ digits: `wwwww${inputs.card}` });
         listen();
         return go();
       }
       if (TOKEN.test(s) && !CARD.test(s)) return startDance();
       if (CODE.test(s)) return sendCode();
       if (CARD.test(s)) {
-        response.play({ digits: `wwwwww${inputs.card}` });
+        response.play({ digits: `wwwww${inputs.card}` });
         state.phase = "afterCard";
         listen();
         return go();
