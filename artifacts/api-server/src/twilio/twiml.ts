@@ -3,7 +3,7 @@ import twilio from "twilio";
 
 export const LISTEN = {
   language: "es-MX",
-  speechTimeout: "3" as const,
+  speechTimeout: 3,
   /** Silencio máximo antes de disparar el callback igual. */
   timeout: 8,
 } as const;
@@ -42,7 +42,7 @@ export function isGreetingFragment(speechResult: string): boolean {
 export function listenThen(
   response: InstanceType<typeof twilio.twiml.VoiceResponse>,
   actionUrl: string,
-  speechTimeout: number | "3" = LISTEN.speechTimeout,
+  speechTimeout: number | "auto" | undefined = LISTEN.speechTimeout,
 ): void {
   response.gather({
     input: ["speech"],

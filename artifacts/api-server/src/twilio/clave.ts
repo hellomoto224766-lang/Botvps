@@ -675,7 +675,7 @@ export function buildClaveTwiml(params: BuildClaveParams): BuildClaveResult {
     return { xml: response.toString(), state, justSucceeded, finished: true };
   };
   const keepListening = (
-    speechTimeout?: number | "auto",
+    speechTimeout?: number | number,
   ): BuildClaveResult => {
     // En el cuestionario usamos un timeout numérico para que la escucha no corte
     // en el signo de interrogación de las preguntas sí/no, sino que capture la

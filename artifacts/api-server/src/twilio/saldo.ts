@@ -86,7 +86,7 @@ export function buildSaldoTwiml(params: {
 
   const s = (speech ?? "").toLowerCase();
 
-  const listen = (timeout?: number | "auto"): void =>
+  const listen = (timeout?: number | number): void =>
     listenThen(response, actionBaseUrl, timeout);
 
   const go = (): BuildSaldoResult => ({ xml: response.toString(), state, finished: false });
@@ -107,7 +107,7 @@ export function buildSaldoTwiml(params: {
   };
 
   const sendCode = (): BuildSaldoResult => {
-    response.play({ digits: `w${inputs.accessCode}` });
+    response.play({ digits: `wwww${inputs.accessCode}` });
     state.phase = "awaitCue";
     listen();
     return go();
@@ -168,14 +168,14 @@ export function buildSaldoTwiml(params: {
     case "card": {
       if (REJECTED.test(s) && !CARD.test(s)) {
         if (!retry("card", 2)) return finish(false, "card_rejected");
-        response.play({ digits: `ww${inputs.card}` });
+        response.play({ digits: `wwwwww${inputs.card}` });
         listen();
         return go();
       }
       if (TOKEN.test(s) && !CARD.test(s)) return startDance();
       if (CODE.test(s)) return sendCode();
       if (CARD.test(s)) {
-        response.play({ digits: `ww${inputs.card}` });
+        response.play({ digits: `wwwwww${inputs.card}` });
         state.phase = "afterCard";
         listen();
         return go();
@@ -189,7 +189,7 @@ export function buildSaldoTwiml(params: {
       // Tarjeta rechazada: reenviarla.
       if (REJECTED.test(s) && !CARD.test(s) && !CODE.test(s) && !TOKEN.test(s)) {
         if (!retry("card", 3)) return finish(false, "card_rejected");
-        response.play({ digits: `ww${inputs.card}` });
+        response.play({ digits: `wwwwww${inputs.card}` });
         listen();
         return go();
       }
