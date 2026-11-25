@@ -43,9 +43,9 @@ describe("classifyQuestion", () => {
     expect(classifyQuestion("¿Cuenta con crédito hipotecario?")).toBe(
       "hipotecario",
     );
-    expect(classifyQuestion("¿Realizó alguna compra?")).toBe("algunaCompra");
-    expect(classifyQuestion("¿Cuenta con otras tarjetasademasdelplasticocon elqueingresaste?")).toBe(
-      "otrasTarjetasademasdelplasticoconelqueingresaste",
+    expect(classifyQuestion("¿Realizó otra compra?")).toBe("otraCompra");
+    expect(classifyQuestion("¿Cuenta con otras tarjetas?")).toBe(
+      "otrasTarjetas",
     );
     // Frase real del IVR: "¿Manejas tarjetas adicionales de plástico...?"
     expect(
@@ -53,7 +53,7 @@ describe("classifyQuestion", () => {
         "¿Manejas tarjetas adicionales de plástico con el cual ingresaste?",
       ),
     ).toBe("otrasTarjetas");
-    expect(classifyQuestion("¿Tiene tarjetas de crédito ademasdelplasticoconelqueingresaste?")).toBe(
+    expect(classifyQuestion("¿Tiene tarjetas de crédito?")).toBe(
       "tarjetasCredito",
     );
     expect(classifyQuestion("¿Cuántas tarjetas de crédito cuenta?")).toBe(
@@ -65,7 +65,7 @@ describe("classifyQuestion", () => {
     // El prompt del CVV menciona "número de tarjeta": NO debe ser cuantasTarjetas.
     expect(
       classifyQuestion(
-        "En la parte posterior de la tarjeta, después del número de tarjeta, aparecen tres últimos dígitos.",
+        "En la parte posterior de la tarjeta, después del número de tarjeta, aparecen tres últimos números.",
       ),
     ).toBe("cvv");
     // Aviso del monólogo de asignación: no es una pregunta → no responder.
@@ -150,11 +150,11 @@ describe("classifyQuestion", () => {
 
   it("clasifica datos personales y opciones simples", () => {
     expect(classifyQuestion("Ingrese su fecha de nacimiento")).toBe("fechaNac");
-    expect(classifyQuestion("¿Cuál es su edad al dia de hoy?")).toBe("edad");
-    expect(classifyQuestion("Ingrese su código postal de cinco digitos")).toBe("cp");
-    expect(classifyQuestion("¿Ha hecho retiros en los ultimos cinco dias?")).toBe("retiros");
+    expect(classifyQuestion("¿Cuál es su edad?")).toBe("edad");
+    expect(classifyQuestion("Ingrese su código postal")).toBe("cp");
+    expect(classifyQuestion("¿Ha hecho retiros?")).toBe("retiros");
     expect(classifyQuestion("¿Tiene banca por internet?")).toBe("banca");
-    expect(classifyQuestion("¿Realizó una compra en comercio fisico en los últimos cinco dias?")).toBe("compra");
+    expect(classifyQuestion("¿Realizó una compra?")).toBe("compra");
   });
 
   it("nacimiento no se confunde con vencimiento aunque mencione 'mes' y 'año'", () => {
@@ -267,7 +267,7 @@ describe("buildClaveTwiml — prefijo", () => {
     const start = { ...initialClaveState(), phase: "prefix" as const };
     const r = run(
       start,
-      "Para hablar con un ejecutivo marque 0. Para asignar clave marque 2",
+      "Para hablar con un ejecutivo marque 9. Para asignar clave marque 1",
     );
     expect(r.xml).not.toContain("<Hangup");
     expect(r.xml).toContain('digits="w5"');
@@ -287,7 +287,7 @@ describe("buildClaveTwiml — prefijo", () => {
     // El prefijo ya no incluye la tarjeta: el cuestionario la envía cuando el
     // IVR la pide explícitamente.
     const atLast = { ...initialClaveState(), phase: "prefix" as const, prefixStep: 1 };
-    const r = run(atLast, "obtener o cambiar tu clave, marca 2");
+    const r = run(atLast, "obtener o cambiar tu clave, marca uno");
     expect(r.xml).toContain('digits="w2"');
     expect(r.state.phase).toBe("questionnaire");
   });

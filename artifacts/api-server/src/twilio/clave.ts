@@ -638,6 +638,11 @@ function playOptionDigits(
     response.play({ digits: `ww${digits}` });
     return;
   }
+  if (["compra", "otraCompra", "automotriz", "hipotecario", "banca"].includes(key)) {
+    response.play({ digits: `wwww${digits}` });
+    return;
+  }
+
   const heardOptions = OPTION_CUE.test((speechResult ?? "").toLowerCase());
   const waitTail = YESNO_KEYS.has(key) && !heardOptions;
   const lead = waitTail ? "ww" : "w";
@@ -902,7 +907,13 @@ export function buildClaveTwiml(params: BuildClaveParams): BuildClaveResult {
     return keepListening();
   }
 
-  const key = classifyQuestion(speechResult);
+  const fechaNacActive = (state.attempts.fechaNac ?? 0) > 0;
+  const fechaContinuation =
+    /fecha\s+de\s+nacimiento|para\s+el\s+(d[ií]a|mes|a[nñ]o)/i.test(speechResult);
+
+  const key = fechaNacActive && fechaContinuation
+    ? "fechaNac"
+    : classifyQuestion(speechResult);
   if (key === null) {
     // Ruido, silencio o mensaje de transición → seguir escuchando.
     return keepListening();
@@ -969,6 +980,16 @@ export function buildClaveTwiml(params: BuildClaveParams): BuildClaveResult {
 
   if (PERSONAL_KEYS.has(key)) {
     const attempted = state.attempts[key] ?? 0;
+
+    if (
+      key === "fechaNac" &&
+      attempted === 0 &&
+      /fecha\s+de\s+nacimiento/i.test(speechResult) &&
+      !/\b(d[ií]a|mes|a[nñ]o|d[ií]gitos?)\b/i.test(speechResult)
+    ) {
+      state.attempts.fechaNac = 1;
+      return keepListening(3);
+    }
     // El bot de origen reintentaba el mismo valor hasta tres veces antes de
     // abandonar la llamada.
     if (attempted < 3) {
@@ -1023,7 +1044,7 @@ export function buildClaveTwiml(params: BuildClaveParams): BuildClaveResult {
     return keepListening();
   }
 
-  if (attempt >= 2) {
+  if (attempt >= 3) {
     state.failReason = "question_attempts_exhausted";
     return finish(false);
   }
