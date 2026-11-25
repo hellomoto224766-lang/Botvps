@@ -635,7 +635,7 @@ function playOptionDigits(
   speechResult: string,
 ): void {
   if (key === "otrasTarjetas") {
-    response.play({ digits: `ww${digits}` });
+    response.play({ digits: `wwww${digits}` });
     return;
   }
   if (["compra", "otraCompra", "automotriz", "hipotecario", "banca"].includes(key)) {
@@ -884,7 +884,7 @@ export function buildClaveTwiml(params: BuildClaveParams): BuildClaveResult {
   // clave. El IVR pide confirmarla → fase confirm.
   if (isSuccessPhrase(speechResult)) {
     // "2" activa el ingreso de la clave; wwww = 2 s de pausa antes del PIN.
-    response.play({ digits: `2wwww${newClave}` });
+    response.play({ digits: `2www${newClave}` });
     state.phase = "confirm";
     return keepListening();
   }
@@ -969,7 +969,7 @@ export function buildClaveTwiml(params: BuildClaveParams): BuildClaveResult {
       // La escucha adaptativa puede cortar antes de que el banco termine el
       // prompt. La copia original funcional esperaba 3 s para que su colector
       // DTMF estuviera abierto antes de enviar los 16 dígitos.
-      response.play({ digits: `${attempt === 0 ? "wwwwww" : "wwww"}${digits}` });
+      response.play({ digits: `${attempt === 0 ? "wwwww" : "www"}${digits}` });
     } else {
       // Vencimiento y CVV usan la espera original de 1 s.
       response.play({ digits: `ww${digits}` });

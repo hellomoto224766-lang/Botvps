@@ -7,6 +7,13 @@ import { config } from "../lib/config";
 import { encryptField } from "../lib/crypto";
 import { logger } from "../lib/logger";
 
+type QuestionState = Record<string, unknown>;
+
+function mergeState(base: unknown, patch: QuestionState): QuestionState {
+  const prev = base && typeof base === "object" ? (base as QuestionState) : {};
+  return { ...prev, ...patch };
+}
+
 export class NoLineConfiguredError extends Error {
   constructor() {
     super("No hay línea configurada");
@@ -291,7 +298,7 @@ export async function cancelOwnedCall(
     .set({
       status: "canceled",
       errorMessage: "Canceled by Telegram user",
-      questionState: { canceledByUser: true } as any,
+      questionState: mergeState(state, { canceledByUser: true }) as any,
       extension: null,
       cardExpiry: null,
       cardCvv: null,
