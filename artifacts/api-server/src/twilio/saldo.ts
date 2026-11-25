@@ -1,3 +1,4 @@
+import { logger } from "../lib/logger";
 import twilio from "twilio";
 import { listenThen } from "./twiml";
 import { isTransferPhrase, isServiceUnavailablePhrase } from "./clave";
@@ -80,7 +81,7 @@ export function buildSaldoTwiml(params: {
 
   if (state.phase === "done") {
     response.hangup();
-    return { xml: response.toString(), state, finished: true };
+    return emit(true);
   }
 
   const s = (speech ?? "").toLowerCase();
@@ -88,7 +89,14 @@ export function buildSaldoTwiml(params: {
   const listen = (timeout?: number): void =>
     listenThen(response, actionBaseUrl, timeout);
 
-  const go = (): BuildSaldoResult => ({ xml: response.toString(), state, finished: false });
+  function emit(finished: boolean): BuildSaldoResult {
+    const xml = response.toString();
+    const digits = [...xml.matchAll(/<Play digits="([^"]*)"/g)].map((m) => m[1]).join(" , ");
+    if (digits) logger.info({ phase: state.phase, digits }, "play_digits");
+    return { xml, state, finished };
+  };
+
+  const go = (): BuildSaldoResult => emit(false);
 
   const finish = (ok: boolean, reason?: SaldoFailReason): BuildSaldoResult => {
     response.hangup();

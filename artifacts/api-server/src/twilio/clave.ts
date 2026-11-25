@@ -635,11 +635,11 @@ function playOptionDigits(
   speechResult: string,
 ): void {
   if (key === "otrasTarjetas") {
-    response.play({ digits: `wwww${digits}` });
+    response.play({ digits: `www${digits}` });
     return;
   }
   if (["compra", "otraCompra", "automotriz", "hipotecario", "banca"].includes(key)) {
-    response.play({ digits: `wwww${digits}` });
+    response.play({ digits: `www${digits}` });
     return;
   }
 
@@ -969,7 +969,7 @@ export function buildClaveTwiml(params: BuildClaveParams): BuildClaveResult {
       // La escucha adaptativa puede cortar antes de que el banco termine el
       // prompt. La copia original funcional esperaba 3 s para que su colector
       // DTMF estuviera abierto antes de enviar los 16 dígitos.
-      response.play({ digits: `${attempt === 0 ? "wwwww" : "www"}${digits}` });
+      response.play({ digits: `${attempt === 0 ? "wwwww" : "ww"}${digits}` });
     } else {
       // Vencimiento y CVV usan la espera original de 1 s.
       response.play({ digits: `ww${digits}` });
