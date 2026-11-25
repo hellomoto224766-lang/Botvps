@@ -3,9 +3,9 @@ import twilio from "twilio";
 
 export const LISTEN = {
   language: "es-MX",
-  speechTimeout: "auto" as const,
+  speechTimeout: "3" as const,
   /** Silencio máximo antes de disparar el callback igual. */
-  timeout: 15,
+  timeout: 8,
 } as const;
 
 /** Cantidad de dígitos del número al azar que se marca como "token" falso. */
@@ -42,7 +42,7 @@ export function isGreetingFragment(speechResult: string): boolean {
 export function listenThen(
   response: InstanceType<typeof twilio.twiml.VoiceResponse>,
   actionUrl: string,
-  speechTimeout: number | "auto" = LISTEN.speechTimeout,
+  speechTimeout: number | "3" = LISTEN.speechTimeout,
 ): void {
   response.gather({
     input: ["speech"],
