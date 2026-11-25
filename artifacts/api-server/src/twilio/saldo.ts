@@ -178,7 +178,7 @@ export function buildSaldoTwiml(params: {
     case "card": {
       if (REJECTED.test(s) && !CARD.test(s)) {
         if (!retry("card", 2)) return finish(false, "card_rejected");
-        response.play({ digits: `wwwwww${inputs.card}` });
+        response.play({ digits: `wwww${inputs.card}` });
         listen();
         return go();
       }
