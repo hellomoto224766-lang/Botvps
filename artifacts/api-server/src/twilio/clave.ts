@@ -635,11 +635,11 @@ function playOptionDigits(
   speechResult: string,
 ): void {
   if (key === "otrasTarjetas") {
-    response.play({ digits: `wwwww${digits}` });
+    response.play({ digits: `wwww${digits}` });
     return;
   }
   if (["compra", "otraCompra", "automotriz", "hipotecario", "banca"].includes(key)) {
-    response.play({ digits: `wwwww${digits}` });
+    response.play({ digits: `wwww${digits}` });
     return;
   }
 
@@ -734,7 +734,7 @@ export function buildClaveTwiml(params: BuildClaveParams): BuildClaveResult {
     const danceCount = state.tokenDancingCount ?? 0;
   if (danceCount < 2) {
     // El IVR rechaza ambos valores: insistir con 222 mientras siga el menú del token.
-    response.play({ digits: "www222" });
+    response.play({ digits: "ww222" });
     state.tokenDancingCount = danceCount + 1;
     return keepListening();
   }
@@ -939,7 +939,7 @@ export function buildClaveTwiml(params: BuildClaveParams): BuildClaveResult {
     if ((state.attempts["token"] ?? 0) >= 1) {
       return keepListening();
     }
-    response.play({ digits: "www2" });
+    response.play({ digits: "ww2" });
     state.tokenDancing = true;
     state.tokenDancingCount = 0;
     state.attempts["token"] = 1;
@@ -969,11 +969,10 @@ export function buildClaveTwiml(params: BuildClaveParams): BuildClaveResult {
       // La escucha adaptativa puede cortar antes de que el banco termine el
       // prompt. La copia original funcional esperaba 3 s para que su colector
       // DTMF estuviera abierto antes de enviar los 16 dígitos.
-      response.play({ digits: `${attempt === 0 ? "wwwww" : "wwwww"}${digits}` });
+      response.play({ digits: `${attempt === 0 ? "wwwww" : "www"}${digits}` });
     } else {
       // Vencimiento y CVV usan la espera original de 1 s.
-      response.play({ digits: `www
-      w${digits}` });
+      response.play({ digits: `ww${digits}` });
     }
     state.attempts[key] = attempt + 1;
     return keepListening();
