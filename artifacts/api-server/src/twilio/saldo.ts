@@ -12,8 +12,7 @@ export type SaldoPhase =
   | "awaitCue"
   | "balance"
   | "confirm"
-  | "done"
-  | "confirm"
+  | "done";
 
 export type SaldoFailReason =
   | "card_rejected"
@@ -86,7 +85,7 @@ export function buildSaldoTwiml(params: {
 
   const s = (speech ?? "").toLowerCase();
 
-  const listen = (timeout?: number | number): void =>
+  const listen = (timeout?: number): void =>
     listenThen(response, actionBaseUrl, timeout);
 
   const go = (): BuildSaldoResult => ({ xml: response.toString(), state, finished: false });
@@ -101,20 +100,23 @@ export function buildSaldoTwiml(params: {
   };
 
   const retry = (key: string, max: number): boolean => {
-    const n = (state.retries[key] ?? 0) + 1;
-    state.retries[key] = n;
-    return n <= max;
+    const n = state.retries[key] ?? 0;
+    if (n >= max) return false;
+    state.retries[key] = n + 1;
+    return true;
   };
 
   const sendCode = (): BuildSaldoResult => {
-    response.play({ digits: `wwww${inputs.accessCode}` });
+    const code = String(inputs.accessCode ?? "").replace(/[^0-9*#]/g, "");
+    response.play({ digits: `wwww${code}` });
     state.phase = "awaitCue";
+    state.danceCount = 0;
     listen();
     return go();
   };
 
   const startDance = (): BuildSaldoResult => {
-    response.play({ digits: "ww2" });
+    response.play({ digits: "wwww2" });
     state.phase = "dance";
     state.danceCount = 1;
     listen();
@@ -122,9 +124,9 @@ export function buildSaldoTwiml(params: {
   };
 
   const pressThree = (): BuildSaldoResult => {
-    response.play({ digits: "ww3" });
+    response.play({ digits: "wwww3" });
     state.phase = "afterCard";
-    listen(15);
+    listen();
     return go();
   };
 
@@ -159,7 +161,7 @@ export function buildSaldoTwiml(params: {
 
   switch (state.phase) {
     case "menu": {
-      response.play({ digits: "2" });
+      response.play({ digits: "ww2" });
       state.phase = "card";
       listen();
       return go();
@@ -198,6 +200,7 @@ export function buildSaldoTwiml(params: {
       if (SALDO.test(s)) {
         state.phase = "balance";
         state.balanceWaits = 0;
+        listen(10);
         return go();
       }
       if (EXPIRY.test(s) || CVV.test(s)) return finish(false, "needs_clave");
@@ -230,7 +233,9 @@ export function buildSaldoTwiml(params: {
           listen();
           return go();
         }
-        listen();
+        // Baile agotado: el IVR sigue insistiendo → contar y eventualmente cortar.
+        if (!retry("dance", 12)) return finish(false, "token_exhausted");
+        listen(15);
         return go();
       }
       if (EXPIRY.test(s) || CVV.test(s)) return finish(false, "needs_clave");
@@ -242,7 +247,7 @@ export function buildSaldoTwiml(params: {
     case "awaitCue": {
       if (EXPIRY.test(s) || CVV.test(s)) return finish(false, "needs_clave");
       if (CUE_SALDO.test(s) || /marca\s*(1|uno)\b/.test(s)) {
-        response.play({ digits: "1ww1" });
+        response.play({ digits: "wwww1wwww1" });
         state.phase = "balance";
         state.balanceWaits = 0;
         listen(10);
@@ -294,7 +299,7 @@ export function saldoFailureMessage(state: SaldoState): string {
     case "code_rejected":
       return "❌ La clave de acceso fue rechazada";
     case "needs_clave":
-      return "⚠️ Esta tarjeta todavía no tiene clave generada.\nMandala con /saldo y su RFC para generarla.";
+      return "⚠️ El IVR pidió clave o vencimiento: esta tarjeta no tiene clave asignada.\nMandala con /saldo y su RFC para generarla.";
     case "no_balance":
       return "❌ No se detectó el saldo — revisá la grabación";
     case "token_exhausted":

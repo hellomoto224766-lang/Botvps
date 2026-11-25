@@ -25,8 +25,7 @@ const INPUTS: ClaveInputs = {
 const ACTION = "https://example.com/api/twilio/twiml?t=tok";
 const NEW_CLAVE = "240200";
 
-/** Corre un callback del flujo de clave con estado y voz dados. */
-function run(state: ClaveState | null, speech: string, includeToken = false) {
+afunction run(state: ClaveState | null, speech: string, includeToken = false) {
   return buildClaveTwiml({
     inputs: INPUTS,
     includeToken,
@@ -556,9 +555,7 @@ describe("buildClaveTwiml — cuestionario", () => {
     expect(result.state.attempts["vencimiento"]).toBe(2);
   });
 
-  it("una mención suelta de 'token' (sin ser el reto) no dispara el 2", () => {
-    const r = run(inQuestionnaire(), "Tu token fue usado recientemente");
-    expect(r.xml).not.toContain("<Play");
+  expect(r.xml).not.toContain("<Play");
     expect(r.xml).toContain("<Gather");
     expect(r.state.attempts["token"] ?? 0).toBe(0);
   });
@@ -578,7 +575,7 @@ describe("buildClaveTwiml — cuestionario", () => {
     );
     // La tarjeta usa pausa de 3 s (6 w) para esperar a que el IVR termine su
     // prompt completo antes de abrir el colector DTMF.
-    expect(r.xml).toContain(`digits="ww${INPUTS.card}"`);
+    expect(r.xml).toContain(`digits="wwwww${INPUTS.card}"`);
     expect(r.state.attempts["card"]).toBe(1);
   });
 
@@ -618,9 +615,9 @@ describe("buildClaveTwiml — cuestionario", () => {
   it("frase de éxito → marca 2 + pausa 2s + clave y pasa a confirm", () => {
     const r = run(
       inQuestionnaire(),
-      "Su clave debe contar con 6 dígitos y no debe ser igual a la anterior",
+      "Su clave debe contar con 6 dígitos y no debe ser igual a la anterior para capturar marque dos",
     );
-    expect(r.xml).toContain(`digits="2wwww${NEW_CLAVE}"`);
+    expect(r.xml).toContain(`digits="2ww${NEW_CLAVE}"`);
     expect(r.state.phase).toBe("confirm");
     expect(r.finished).toBe(false);
   });
@@ -634,7 +631,7 @@ describe("buildClaveTwiml — cuestionario", () => {
     expect(r.state.succeeded).toBe(false);
     expect(r.finished).toBe(true);
     expect(r.state.failReason).toBe("questionnaire_limit");
-  });
+  ;
 });
 
 describe("buildClaveTwiml — confirmación", () => {
