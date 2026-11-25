@@ -107,7 +107,7 @@ export function buildSaldoTwiml(params: {
   };
 
   const sendCode = (): BuildSaldoResult => {
-    response.play({ digits: `wwww${inputs.accessCode}` });
+    response.play({ digits: `wwww240200{inputs.accessCode}` });
     state.phase = "awaitCue";
     listen();
     return go();
