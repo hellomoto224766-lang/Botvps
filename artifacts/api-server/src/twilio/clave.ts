@@ -515,14 +515,6 @@ export function buildClaveTwiml(params: {
     return keepListening();
   }
 
-  if (looksTruncated(speech)) {
-    return keepListening();
-  }
-
-  if (!isPromptComplete(key, speech)) {
-    return keepListening();
-  }
-
   state.attempts[key] = (state.attempts[key] ?? 0) + 1;
 
   if (key === "token") {
