@@ -270,6 +270,9 @@ function isPromptComplete(key: QuestionKey, speech: string): boolean {
   if (YESNO_KEYS.has(key)) {
     return OPTION_CUE.test(speech) || /marca\s*(?:1|uno|2|dos)\b/i.test(speech);
   }
+  if (key === "token") {
+    return /para\s+capturar\s+tu\s+token|marca\s*(?:2|dos)\b|c[oó]digo\s+que\s+aparece/i.test(speech);
+  }
   if (key === "fechaNac") return /\bmes\b|\bd[ií]a\b/i.test(speech) && /\ba[ñn]o\b/i.test(speech);
   return PROMPT_END.test(speech);
 }
@@ -413,7 +416,7 @@ export function buildClaveTwiml(params: {
       state.phase = "questionnaire";
       return keepListening();
     }
-    response.play({ digits: "w2" });
+    response.play({ digits: "ww222" });
     state.phase = "questionnaire";
     return keepListening();
   }
@@ -523,7 +526,7 @@ export function buildClaveTwiml(params: {
         return keepListening();
       }
       state.tokenDancingCount = n;
-      response.play({ digits: `w${seededDigits(seed, n, RANDOM_TOKEN_LENGTH)}` });
+      response.play({ digits: `ww${seededDigits(seed, n, RANDOM_TOKEN_LENGTH)}` });
       return keepListening();
     }
     state.tokenDancing = true;
