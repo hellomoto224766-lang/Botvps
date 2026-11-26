@@ -10,7 +10,7 @@ args = ["pnpm", "store", "prune"]
 env = { "CI" = "true" }
 
 [workflows]
-runButton = "Project"
+runButton = "artifacts/api-server: API Server"
 
 [[workflows.workflow]]
 name = "test"
@@ -36,13 +36,8 @@ isValidation = true
 
 [[workflows.workflow]]
 name = "artifacts/mockup-sandbox: Component Preview Server"
-author = "agent"
 mode = "sequential"
-
-[workflows.workflow.metadata]
-outputType = "webview"
-artifactId = "XegfDyZt7HqfW2Bb8Ghoy"
-isCanvasWorkflow = true
+author = "agent"
 
 [[workflows.workflow.tasks]]
 task = "shell.exec"
@@ -55,6 +50,11 @@ router = "path"
 [workflows.workflow.tasks.env]
 PORT = "8081"
 BASE_PATH = "/__mockup"
+
+[workflows.workflow.metadata]
+outputType = "webview"
+artifactId = "XegfDyZt7HqfW2Bb8Ghoy"
+isCanvasWorkflow = true
 
 [[workflows.workflow]]
 name = "artifacts/api-server: API Server"
@@ -79,7 +79,7 @@ PORT = "8080"
 [[workflows.workflow]]
 name = "artifacts/bot-status: web"
 author = "agent"
-mode = "parallel"
+mode = "sequential"
 
 [workflows.workflow.metadata]
 outputType = "webview"
@@ -123,3 +123,4 @@ channel = "stable-25_05"
 
 [[ports]]
 localPort = 8080
+externalPort = 8080
