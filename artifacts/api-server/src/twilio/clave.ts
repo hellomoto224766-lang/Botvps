@@ -592,12 +592,12 @@ function playOptionDigits(
   speechResult: string,
 ): void {
   if (key === "otrasTarjetas") {
-    response.play({ digits: `www${digits}` });
+    response.play({ digits: `wwwww${digits}` });
     return;
   }
   if (["compra", "otraCompra", "automotriz", "hipotecario", "banca"].includes(key)) {
     logger.info({ key, digits, heard: OPTION_CUE.test((speechResult ?? "").toLowerCase()) }, "play_digits");
-    response.play({ digits: `www${digits}` });
+    response.play({ digits: `wwwww${digits}` });
     return;
   }
 
