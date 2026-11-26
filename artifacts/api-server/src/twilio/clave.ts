@@ -272,83 +272,38 @@ const OPTION_ANSWERS: Record<
 export function classifyQuestion(speech: string): QuestionKey | null {
   const s = (speech ?? "").toLowerCase();
   if (!s.trim()) return null;
-  // Reto de token celular (aparece de forma intermitente): "genera tu token
-  // celular / ingresa el código de tu token". Se detecta por la palabra "token".
+
   if (/token/.test(s)) return "token";
+
   if (/hipotecari/.test(s)) return "hipotecario";
   if (/automotriz|autom[oó]vil|cr[eé]dito\s+auto/.test(s)) return "automotriz";
-  if (/otra\s+compra|otro\s+consumo/.test(s)) return "otraCompra";
-  // "¿cuántas tarjetas de crédito cuenta?" es de CANTIDAD (se responde con un
-  // número), va ANTES de otrasTarjetas y de la regla genérica /tarjeta/.
-  // OJO: el prompt del CVV dice "después del número de tarjeta, aparecen tres
-  // últimos números" (singular, SIN "de crédito"), así que NO basta "número de
-  // tarjeta": eso lo clasificaría mal como cantidad (mandando "0" en vez del CVV
-  // → "la información no es correcta"). La pregunta de cantidad real dice "digite
-  // el número de tarjetas de crédito ... de las que es titular" (plural + "de
-  // crédito"), que sí se distingue del CVV.
-  if (
-    /cu[aá]nt\w*\s+tarjeta|cantidad\s+de\s+tarjeta|n[uú]mero\s+de\s+tarjetas\s+de\s+cr[eé]dito|digite.*n[uú]mero.*tarjeta/.test(
-      s,
-    )
-  )
-    return "cuantasTarjetas";
-  // "¿Manejas tarjetas adicionales de plástico con el cual ingresaste?"
-  // La frase real del IVR usa "adicional(es)", no "otras tarjetas", así que
-  // también matcheamos esa variante para no dejarla sin respuesta.
-  if (/otra[s]?\s+tarjeta|tarjeta[s]?\s+adicional|adicional.*tarjeta|manejas\s+tarjeta/.test(s)) return "otrasTarjetas";
-  // Datos de la tarjeta que el IVR pide en la asignación. Van ANTES de la regla
-  // genérica de "tarjeta" porque esas frases también mencionan "tarjeta".
-  //
-  // IMPORTANTE — orden deliberado:
-  //   1. nacimiento VA PRIMERO: su prompt dice "...para el mes y cuatro dígitos
-  //      para el año", que contiene "año" y falsamente dispararía "vencimiento"
-  //      si se chequeara después.
-  //   2. vencimiento: "año" solo es suficiente cuando ya se descartó nacimiento
-  //      (el IVR puede entregar únicamente la cola "dos dígitos para el año").
-  if (/nacimiento/.test(s)) return "fechaNac";
-  if (/vencimiento|\bmes\b.*\ba[ñn]o\b|\ba[ñn]o\b.*\bmes\b|\ba[ñn]o\b/.test(s)) return "vencimiento";
-  if (
-    /parte\s+posterior|tres\s+[uú]ltimos|c[oó]digo\s+de\s+seguridad|informaci[oó]n\s+de\s+tu\s+tarjeta/.test(
-      s,
-    )
-  )
+
+  if (/parte\s+posterior|tres\s+[uú]ltimos|c[oó]digo\s+de\s+seguridad|informaci[oó]n\s+de\s+tu\s+tarjeta/.test(s))
     return "cvv";
+
+  if (/cu[aá]nt\w*\s+tarjeta|cantidad\s+de\s+tarjeta|n[uú]mero\s+de\s+tarjetas?\s+de\s+cr[eé]dito|de\s+las\s+que\s+es\s+titular|digite.*n[uú]mero.*tarjeta/.test(s))
+    return "cuantasTarjetas";
+
+  if (/otra[s]?\s+tarjeta|tarjeta[s]?\s+adicional|adicional.*tarjeta|manejas\s+tarjeta/.test(s))
+    return "otrasTarjetas";
+
+  if (/nacimiento/.test(s)) return "fechaNac";
+  if (/vencimiento|\ba[ñn]o\b/.test(s)) return "vencimiento";
+
   if (/postal/.test(s)) return "cp";
-  // Teléfono registrado: "marca el número telefónico que registraste a 10 dígitos".
   if (/tel[eé]f[oó]n/.test(s)) return "telefono";
   if (/\bedad\b/.test(s)) return "edad";
   if (/retiro/.test(s)) return "retiros";
-  // NIP: antes de la regla genérica de "tarjeta" (el IVR dice "el NIP de tu
-  // tarjeta"). Twilio lo transcribe como "nip", "nid", "nick" o "mip".
   if (/\bnip\b|\bnid\b|\bnick\b|\bmip\b/.test(s)) return "nip";
-  // Re-solicitud de la tarjeta (rechazada): "captura tu número de cuenta,
-  // plástico...". Va antes de la regla genérica de "tarjeta" para no confundir
-  // un rechazo de tarjeta con la pregunta "¿tienes tarjetas de crédito?".
-  // Se exige contexto de captura ("captura ..." o "número de cuenta"); NO basta
-  // con "plástico" suelto, porque el monólogo dice "tener a la mano tu tarjeta o
-  // plástico" (un aviso, no la captura) y reenviaría la tarjeta a destiempo.
-  //
-  // El IVR puede combinar el anuncio del menú ("obtener o cambiar tu clave de
-  // acceso, marca 2") con el prompt de tarjeta ("captura tu número de cuenta,
-  // plástico, cliente o crédito") en UN SOLO bloque de voz, seguido de
-  // "tu llamada será transferida a un ejecutivo". En ese caso NO llega un
-  // callback limpio posterior: hay que disparar la tarjeta aquí mismo.
-  // La presencia de "captura tu número de cuenta" es señal suficiente.
+
   if (/n[uú]mero\s+de\s+cuenta|captura.*(n[uú]mero|pl[aá]stico|tarjeta)/.test(s))
     return "card";
-  // NOTA: la cola del prompt de tarjeta ("para regresar al menú anterior, marca
-  // asterisco") se eliminó de aquí porque esa misma frase aparece en menús de
-  // navegación del IVR DESPUÉS de que la tarjeta ya fue enviada (p. ej. "En este
-  // momento marca dos para regresar al menú anterior marca asterisco"), lo que
-  // causaba un reenvío falso de los dígitos → "opción inválida". Con la pausa de
-  // 3 s (wwwwww), el IVR recibe la tarjeta correctamente en el primer intento; si
-  // no la recibe, vuelve a pedir el prompt completo ("captura tu número de cuenta…")
-  // que sí tiene contexto de captura y se clasifica arriba.
+
   if (/banca|banco\s+en\s+l[ií]nea/.test(s)) return "banca";
-  // Genérica de tarjeta: exige "tarjeta(s) de crédito" para no matchear avisos
-  // como "tener a la mano tu tarjeta o plástico".
+
   if (/tarjeta[s]?\s+de\s+cr[eé]dito/.test(s)) return "tarjetasCredito";
-  if (/compra|consumo/.test(s)) return "compra";
+  if (/otra\s+compra|otro\s+consumo/.test(s)) return "otraCompra";
+  if (/compra|consumo|comercio\s+f[ií]sico/.test(s)) return "compra";
   return null;
 }
 
