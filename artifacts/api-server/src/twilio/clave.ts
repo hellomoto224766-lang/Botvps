@@ -14,7 +14,37 @@ export const FIXED_CLAVE_CP = "86250";
 /** Callbacks totales antes de cortar: un IVR que repite prompts no puede girar sin fin. */
 export const MAX_QUESTION_CALLBACKS = 40;
 
-/** Preguntas que esperan a que el IVR termine de decir las opciones. */
+/** Intentos totales por llamada */
+export const MAX_CLAVE_CALL_ATTEMPTS = 8;
+
+/** Combinaciones de respuestas para el cuestionario */
+export const CLAVE_COMBINATIONS: Array<Partial<Record<QuestionKey, string>>> = [
+  {
+    retiros: "0",
+    cuantasTarjetas: "0",
+    tarjetasCredito: "2",
+    otrasTarjetas: "2",
+    compra: "2",
+    otraCompra: "2",
+    hipotecario: "2",
+    automotriz: "2",
+    banca: "1"
+  },
+  {
+    retiros: "0",
+    cuantasTarjetas: "0",
+    tarjetasCredito: "2",
+    otrasTarjetas: "2",
+    compra: "2",
+    otraCompra: "2",
+    hipotecario: "2",
+    automotriz: "2",
+    banca: "2"
+  }
+];
+
+
+/** Callbacks totales antes de cortar: un IVR: decir las opciones. */
 const QUESTIONNAIRE_SPEECH_TIMEOUT = 1;
 
 export type ClavePhase = "greeting" | "prefix" | "questionnaire" | "confirm" | "verify" | "done";
