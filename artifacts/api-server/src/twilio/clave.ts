@@ -15,7 +15,7 @@ export const FIXED_CLAVE_CP = "86250";
 export const MAX_QUESTION_CALLBACKS = 40;
 
 /** Preguntas que esperan a que el IVR termine de decir las opciones. */
-const QUESTIONNAIRE_SPEECH_TIMEOUT = 1;
+const QUESTIONNAIRE_SPEECH_TIMEOUT = 3;
 
 export type ClavePhase = "greeting" | "prefix" | "questionnaire" | "confirm" | "verify" | "done";
 
@@ -234,7 +234,7 @@ function playDigits(
   response: InstanceType<typeof twilio.twiml.VoiceResponse>,
   digits: string,
 ): void {
-  response.play({ digits: `wwww${digits}` });
+  response.play({ digits: `wwwwwwwwww${digits}` });
 }
 
 const OPTION_ANSWERS: Partial<Record<QuestionKey, [string, string]>> = {
@@ -256,7 +256,7 @@ function playOptionDigits(
   speechResult: string,
 ): void {
   if (key === "otrasTarjetas") {
-    response.play({ digits: `wwww${digits}` });
+    response.play({ digits: `wwwwww${digits}` });
     return;
   }
 
@@ -475,7 +475,7 @@ export function buildClaveTwiml(params: {
                   : (state.combo?.[lastKey] ?? OPTION_ANSWERS[lastKey]![0])
                 : "";
     if (again) {
-      response.play({ digits: `wwwwwww${again}` });
+      response.play({ digits: `wwwwwwwwww${again}` });
       return keepListening();
     }
   }
