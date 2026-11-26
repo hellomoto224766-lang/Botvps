@@ -120,3 +120,6 @@ IVR_NEW_CLAVE = "240200"
 
 [nix]
 channel = "stable-25_05"
+
+[[ports]]
+localPort = 8080

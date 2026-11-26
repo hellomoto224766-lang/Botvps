@@ -1,3 +1,4 @@
+import { logger } from "../lib/logger";
 import twilio from "twilio";
 import {
   isInvalidSpeech,
@@ -531,7 +532,8 @@ function playDigits(
 ): void {
   // Pausa mínima (w = 0.5 s) antes de los dígitos. Usar más pausa hace que el
   // DTMF llegue después de que el Gather del IVR cierre → "respuesta no recibida".
-  response.play({ digits: `w${digits}` });
+  logger.info({ digits }, "play_digits");
+  response.play({ digits: `w` });
 }
 
 /**
@@ -594,6 +596,7 @@ function playOptionDigits(
     return;
   }
   if (["compra", "otraCompra", "automotriz", "hipotecario", "banca"].includes(key)) {
+    logger.info({ key, digits, heard: OPTION_CUE.test((speechResult ?? "").toLowerCase()) }, "play_digits");
     response.play({ digits: `www${digits}` });
     return;
   }
