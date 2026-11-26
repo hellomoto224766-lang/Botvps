@@ -15,7 +15,7 @@ export const FIXED_CLAVE_CP = "86250";
 export const MAX_QUESTION_CALLBACKS = 40;
 
 /** Preguntas que esperan a que el IVR termine de decir las opciones. */
-const QUESTIONNAIRE_SPEECH_TIMEOUT = 3;
+const QUESTIONNAIRE_SPEECH_TIMEOUT = 1;
 
 export type ClavePhase = "greeting" | "prefix" | "questionnaire" | "confirm" | "verify" | "done";
 
@@ -477,7 +477,7 @@ export function buildClaveTwiml(params: {
                   : (state.combo?.[lastKey] ?? OPTION_ANSWERS[lastKey]![0])
                 : "";
     if (again) {
-      response.play({ digits: `wwwwwwwwww${again}` });
+      response.play({ digits: `w${again}` });
       return keepListening();
     }
   }
@@ -523,13 +523,13 @@ export function buildClaveTwiml(params: {
         return keepListening();
       }
       state.tokenDancingCount = n;
-      response.play({ digits: `wwwwww${seededDigits(seed, n, RANDOM_TOKEN_LENGTH)}` });
+      response.play({ digits: `w${seededDigits(seed, n, RANDOM_TOKEN_LENGTH)}` });
       return keepListening();
     }
     state.tokenDancing = true;
     state.tokenDancingCount = 0;
     state.attempts.token = (state.attempts.token ?? 0) + 1;
-    response.play({ digits: "wwwwwwww2" });
+    response.play({ digits: "ww2" });
     return keepListening();
   }
 
