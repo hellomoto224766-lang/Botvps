@@ -270,9 +270,6 @@ function isPromptComplete(key: QuestionKey, speech: string): boolean {
   if (YESNO_KEYS.has(key)) {
     return OPTION_CUE.test(speech) || /marca\s*(?:1|uno|2|dos)\b/i.test(speech);
   }
-  if (key === "token") {
-    return /para\s+capturar\s+tu\s+token|marca\s*(?:2|dos)\b|c[oó]digo\s+que\s+aparece/i.test(speech);
-  }
   if (key === "fechaNac") return /\bmes\b|\bd[ií]a\b/i.test(speech) && /\ba[ñn]o\b/i.test(speech);
   return PROMPT_END.test(speech);
 }
@@ -416,7 +413,7 @@ export function buildClaveTwiml(params: {
       state.phase = "questionnaire";
       return keepListening();
     }
-    response.play({ digits: "ww222" });
+    response.play({ digits: "ww2" });
     state.phase = "questionnaire";
     return keepListening();
   }
@@ -473,139 +470,82 @@ export function buildClaveTwiml(params: {
             : lastKey && personalQuestion(lastKey)
               ? personalValue(lastKey, inputs)
               : lastKey === "token"
-                ? seededDigits(seed, (state.tokenDancingCount ?? 0) + 1, RANDOM_TOKEN_LENGTH)
+                ? "222"
                 : lastKey && OPTION_ANSWERS[lastKey]
-                ? lastKey === "banca"
-                  ? bancaValue(includeToken, 0)
-                  : (state.combo?.[lastKey] ?? OPTION_ANSWERS[lastKey]![0])
-                : "";
-    if (again) {
-      response.play({ digits: `w${again}` });
+                  ? lastKey === "banca"
+                    ? bancaValue(includeToken, 0)
+                    : (state.combo?.[lastKey] ?? OPTION_ANSWERS[lastKey]![0])
+                  : "";
+
+    if (again && lastKey) {
+      playOptionDigits(response, again, lastKey, speechResult);
+      state.attempts[lastKey] = (state.attempts[lastKey] ?? 0) + 1;
       return keepListening();
     }
-  }
-
-  const fechaNacActive = (state.attempts.fechaNac ?? 0) > 0;
-  const fechaIntro = state.attempts.fechaNac === undefined;
-
-  /* ── fecha de nacimiento: intro, parciales y confirmación ── */
-  if (key === "fechaNac" && fechaIntro) {
-    state.attempts.fechaNac = 0;
-    if (!isPromptComplete(key, speech)) return keepListening();
-    playDigits(response, inputs.birthDate);
-    state.attempts.fechaNac = 1;
     return keepListening();
   }
 
-  if (key === "fechaNac" && fechaNacActive) {
-    if (looksTruncated(speech)) return keepListening();
-    if (isPromptComplete(key, speech)) {
-      playDigits(response, inputs.birthDate);
-      state.attempts.fechaNac = (state.attempts.fechaNac ?? 0) + 1;
-    }
+  if (looksTruncated(speech)) {
     return keepListening();
   }
 
-  /* ── prompt incompleto: esperar ── */
   if (!isPromptComplete(key, speech)) {
     return keepListening();
   }
 
-  /* ── token: marcar 2 y bailar hasta que el IVR pida el año ── */
+  state.attempts[key] = (state.attempts[key] ?? 0) + 1;
+
   if (key === "token") {
-    if (state.tokenDancing) {
-      if (/\ba[ñn]o\b/i.test(speech)) {
-        state.tokenDancing = false;
-        state.attempts.vencimiento = (state.attempts.vencimiento ?? 0) + 1;
-        playDigits(response, inputs.expiry);
-        return keepListening();
-      }
-      const n = (state.tokenDancingCount ?? 0) + 1;
-      if (n > 10) {
-        state.tokenDancing = false;
-        return keepListening();
-      }
-      state.tokenDancingCount = n;
-      response.play({ digits: `ww${seededDigits(seed, n, RANDOM_TOKEN_LENGTH)}` });
+    if (!state.tokenDancing) {
+      state.tokenDancing = true;
+      state.tokenDancingCount = 0;
+    }
+
+    const n = state.tokenDancingCount ?? 0;
+    if (n < 10) {
+      playOptionDigits(response, "222", key, speechResult);
+      state.tokenDancingCount = n + 1;
       return keepListening();
     }
-    state.tokenDancing = true;
-    state.tokenDancingCount = 0;
-    state.attempts.token = (state.attempts.token ?? 0) + 1;
-    response.play({ digits: "ww2" });
+    state.tokenDancing = false;
+    playDigits(response, inputs.expiry);
     return keepListening();
   }
 
-  /* ── tarjeta / vencimiento / CVV ── */
-  if (key === "card" || key === "vencimiento" || key === "cvv") {
-    const attempt = state.attempts[key] ?? 0;
-    if (attempt >= 3) return finish(false, "question_attempts_exhausted");
-    const valor =
-      key === "card" ? inputs.card : key === "vencimiento" ? inputs.expiry : inputs.cvv;
-    playDigits(response, valor);
-    state.attempts[key] = attempt + 1;
+  if (key === "card") {
+    playDigits(response, inputs.card);
     return keepListening();
   }
 
-  /* ── datos personales ── */
+  if (key === "vencimiento") {
+    playDigits(response, inputs.expiry);
+    return keepListening();
+  }
+
+  if (key === "cvv") {
+    playDigits(response, inputs.cvv);
+    return keepListening();
+  }
+
   if (personalQuestion(key)) {
-    const attempt = state.attempts[key] ?? 0;
-    if (attempt >= 3) return finish(false, "question_attempts_exhausted");
-    playDigits(response, personalValue(key, inputs));
-    state.attempts[key] = attempt + 1;
+    playOptionDigits(response, personalValue(key, inputs), key, speechResult);
     return keepListening();
   }
-
-  /* ── opciones sí/no y cantidades ── */
-  const attempt = state.attempts[key] ?? 0;
-  if (attempt >= 3) return finish(false, "question_attempts_exhausted");
 
   if (key === "banca") {
-    const v = bancaValue(includeToken, attempt);
-    playOptionDigits(response, v, key, speech);
-    state.attempts[key] = attempt + 1;
+    const val = bancaValue(includeToken, state.attempts[key] ?? 0);
+    playOptionDigits(response, val, key, speechResult);
     return keepListening();
   }
 
-  const pair = OPTION_ANSWERS[key];
-  const value = state.combo?.[key] ?? (pair?.[attempt % 2] ?? pair?.[1]);
-  if (!pair || !value) return keepListening();
+  const opt = OPTION_ANSWERS[key];
+  if (opt) {
+    const idx = (state.comboIndex ?? 0) % opt.length;
+    const resp = state.combo?.[key] ?? opt[idx];
+    playOptionDigits(response, resp, key, speechResult);
+    state.comboIndex = (state.comboIndex ?? 0) + 1;
+    return keepListening();
+  }
 
-  playOptionDigits(response, value, key, speech);
-  state.attempts[key] = attempt + 1;
   return keepListening();
 }
-
-export function saldoFailureMessage(_state: ClaveState): string {
-  return "❌ No se logró asignar la clave";
-}
-
-export function failPhrase(reason?: ClaveFailReason): string {
-  switch (reason) {
-    case "invalid_prefix_response":
-      return "🥺Lo siento mucho parece que tú tarjeta tiene bloqueo de clave intenta con otra 🙏";
-    case "clave_block":
-      return "😯Parece que la clave nueva no cumple los requisitos, intenta con otra 🙏";
-    case "question_attempts_exhausted":
-    case "questionnaire_limit":
-      return "🥺El banco no completó el cuestionario, intenta más tarde";
-    case "service_unavailable":
-      return "😯Parece que el sistema del banco no está disponible en este momento";
-    case "twilio_call_failed":
-      return "❌ La llamada no se pudo establecer";
-    case "ivr_hangup":
-      return "❌ El banco cortó la llamada antes de terminar";
-    case "combos_exhausted":
-      return "❌ Se agotaron los combos de respuestas";
-    case "no_response":
-      return "❌ El bot no recibió respuesta del banco";
-    default:
-      return "❌ No se logró asignar la clave";
-  }
-}
-export const MAX_CLAVE_CALL_ATTEMPTS = 3;
-
-export const CLAVE_COMBINATIONS: ReadonlyArray<Partial<Record<QuestionKey, string>>> = [
-  { retiros: "1", cuantasTarjetas: "2", tarjetasCredito: "1", otrasTarjetas: "1", compra: "1", otraCompra: "1", hipotecario: "1", automotriz: "1" },
-  { retiros: "0", cuantasTarjetas: "0", tarjetasCredito: "2", otrasTarjetas: "2", compra: "2", otraCompra: "2", hipotecario: "2", automotriz: "2" },
-];
