@@ -124,7 +124,7 @@ export function buildSaldoTwiml(params: {
   };
 
   const startDance = (): BuildSaldoResult => {
-    response.play({ digits: "wwww2" });
+    response.play({ digits: "ww2" });
     state.phase = "dance";
     state.danceCount = 1;
     listen();
@@ -132,7 +132,7 @@ export function buildSaldoTwiml(params: {
   };
 
   const pressThree = (): BuildSaldoResult => {
-    response.play({ digits: "wwww3" });
+    response.play({ digits: "ww3" });
     state.phase = "afterCard";
     listen();
     return go();
@@ -199,7 +199,7 @@ export function buildSaldoTwiml(params: {
       // Tarjeta rechazada: reenviarla.
       if (REJECTED.test(s) && !CARD.test(s) && !CODE.test(s) && !TOKEN.test(s)) {
         if (!retry("card", 3)) return finish(false, "card_rejected");
-        response.play({ digits: `wwwwww${inputs.card}` });
+        response.play({ digits: `wwww${inputs.card}` });
         listen();
         return go();
       }
@@ -255,7 +255,7 @@ export function buildSaldoTwiml(params: {
     case "awaitCue": {
       if (EXPIRY.test(s) || CVV.test(s)) return finish(false, "needs_clave");
       if (CUE_SALDO.test(s) || /marca\s*(1|uno)\b/.test(s)) {
-        response.play({ digits: "wwww1wwww1" });
+        response.play({ digits: "ww1ww1" });
         state.phase = "balance";
         state.balanceWaits = 0;
         listen(10);
