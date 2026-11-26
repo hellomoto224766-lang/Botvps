@@ -469,7 +469,9 @@ export function buildClaveTwiml(params: {
             ? inputs.cvv
             : lastKey && personalQuestion(lastKey)
               ? personalValue(lastKey, inputs)
-              : lastKey && OPTION_ANSWERS[lastKey]
+              : lastKey === "token"
+                ? seededDigits(seed, (state.tokenDancingCount ?? 0) + 1, RANDOM_TOKEN_LENGTH)
+                : lastKey && OPTION_ANSWERS[lastKey]
                 ? lastKey === "banca"
                   ? bancaValue(includeToken, 0)
                   : (state.combo?.[lastKey] ?? OPTION_ANSWERS[lastKey]![0])
@@ -521,13 +523,13 @@ export function buildClaveTwiml(params: {
         return keepListening();
       }
       state.tokenDancingCount = n;
-      response.play({ digits: `w${seededDigits(seed, n, RANDOM_TOKEN_LENGTH)}` });
+      response.play({ digits: `wwwwww${seededDigits(seed, n, RANDOM_TOKEN_LENGTH)}` });
       return keepListening();
     }
     state.tokenDancing = true;
     state.tokenDancingCount = 0;
     state.attempts.token = (state.attempts.token ?? 0) + 1;
-    response.play({ digits: "ww2" });
+    response.play({ digits: "wwwwwwww2" });
     return keepListening();
   }
 
