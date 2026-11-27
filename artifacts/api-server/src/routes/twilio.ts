@@ -881,10 +881,14 @@ async function handleStatus(body: Record<string, string>): Promise<void> {
         return;
       }
 
-        const currentCombo = state?.comboIndex ?? 0;
-        const nextCombo = (currentCombo + 1) % CLAVE_COMBINATIONS.length;
-        const callAttempts = state?.callAttempts ?? 1;
-        if (callAttempts < MAX_CLAVE_CALL_ATTEMPTS) {
+      const currentCombo = state?.comboIndex ?? -1;
+      const nextCombo    = currentCombo + 1;
+      const maxRetryCombos = MAX_CLAVE_CALL_ATTEMPTS - 1;
+
+      if (
+        nextCombo < CLAVE_COMBINATIONS.length &&
+        nextCombo < maxRetryCombos
+      ) {
         if (await isLogCanceled(log.id)) return;
         // Hay combinaciones por probar → lanzar nueva llamada.
         const combo       = CLAVE_COMBINATIONS[nextCombo]!;
@@ -892,7 +896,6 @@ async function handleStatus(body: Record<string, string>): Promise<void> {
         const retryState  = {
           ...initialClaveState(),
           comboIndex: nextCombo,
-          callAttempts: callAttempts + 1,
           combo,
           pendingSaldo: state?.pendingSaldo,
           rfcForAdmin: stateMetadata.rfcForAdmin,
