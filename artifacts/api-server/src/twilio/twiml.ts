@@ -123,8 +123,8 @@ export function buildResponses(
     // Marcar 2 y meter un número al azar dos veces (se rechazan a propósito).
     // Los dígitos son deterministas por llamada (semilla + índice del paso).
     responses.push(["2"]);
-    responses.push([seededDigits(seed, 3, RANDOM_TOKEN_LENGTH)]);
-    responses.push([seededDigits(seed, 4, RANDOM_TOKEN_LENGTH)]);
+    responses.push([seededDigits(seed, 2, RANDOM_TOKEN_LENGTH)]);
+    responses.push([seededDigits(seed, 2, RANDOM_TOKEN_LENGTH)]);
   }
   responses.push([accessCode]);
   responses.push(["1", "1"]);

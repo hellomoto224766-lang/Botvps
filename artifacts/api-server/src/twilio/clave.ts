@@ -45,7 +45,7 @@ export const CLAVE_COMBINATIONS: Array<Partial<Record<QuestionKey, string>>> = [
 
 
 /** Callbacks totales antes de cortar: un IVR: decir las opciones. */
-const QUESTIONNAIRE_SPEECH_TIMEOUT = 1;
+const QUESTIONNAIRE_SPEECH_TIMEOUT = "auto";
 
 export type ClavePhase = "greeting" | "prefix" | "questionnaire" | "confirm" | "verify" | "done";
 
@@ -264,7 +264,7 @@ function playDigits(
   response: InstanceType<typeof twilio.twiml.VoiceResponse>,
   digits: string,
 ): void {
-  response.play({ digits: `wwwwwwwwww${digits}` });
+  response.play({ digits: `wwww${digits}` });
 }
 
 const OPTION_ANSWERS: Partial<Record<QuestionKey, [string, string]>> = {
@@ -438,7 +438,7 @@ export function buildClaveTwiml(params: {
   if (state.phase === "prefix") {
     if (state.prefixStep === 1) {
       if (isInvalidSpeech(speech)) return finish(false, "invalid_prefix_response");
-      response.play({ digits: "w2" });
+      response.play({ digits: "ww2" });
       state.prefixStep = 2;
       state.phase = "questionnaire";
       return keepListening();
@@ -462,7 +462,7 @@ export function buildClaveTwiml(params: {
 
   /* ── confirmación: reingresar la clave ── */
   if (state.phase === "confirm") {
-    response.play({ digits: `w${newClave}` });
+    response.play({ digits: `ww${newClave}` });
     state.phase = "verify";
     return go();
   }
@@ -525,7 +525,7 @@ export function buildClaveTwiml(params: {
 
     const n = state.tokenDancingCount ?? 0;
     if (n < 10) {
-      playOptionDigits(response, "222", key, speechResult);
+      playOptionDigits(response, "ww222", key, speechResult);
       state.tokenDancingCount = n + 1;
       return keepListening();
     }
