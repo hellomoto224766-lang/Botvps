@@ -257,7 +257,7 @@ function playOptionDigits(
 
   const heardOptions = OPTION_CUE.test((speechResult ?? "").toLowerCase());
   const waitTail = YESNO_KEYS.has(key) && !heardOptions;
-  const lead = waitTail ? "wwwwwww" : "wwww";
+  const lead = waitTail ? "wwwwww" : "wwww";
   response.play({ digits: `${lead}${digits}` });
 }
 
@@ -518,10 +518,10 @@ export function buildClaveTwiml(params: {
 }
 
 export const CLAVE_COMBINATIONS: ReadonlyArray<Partial<Record<QuestionKey, string>>> = [
-  { retiros: "0", cuantasTarjetas: "1", tarjetasCredito: "2", otrasTarjetas: "2", compra: "1", otraCompra: "2", hipotecario: "2", automotriz: "2" },
-  { retiros: "0", cuantasTarjetas: "2", tarjetasCredito: "1", otrasTarjetas: "1", compra: "1", otraCompra: "2", hipotecario: "2", automotriz: "2" },
-  { retiros: "1", cuantasTarjetas: "1", tarjetasCredito: "2", otrasTarjetas: "2", compra: "1", otraCompra: "1", hipotecario: "2", automotriz: "2" },
-  { retiros: "0", cuantasTarjetas: "1", tarjetasCredito: "1", otrasTarjetas: "2", compra: "2", otraCompra: "2", hipotecario: "1", automotriz: "2" },
+  { retiros: "0", cuantasTarjetas: "0", tarjetasCredito: "2", otrasTarjetas: "2", compra: "2", otraCompra: "2", hipotecario: "2", automotriz: "2" },
+  { retiros: "0", cuantasTarjetas: "1", tarjetasCredito: "1", otrasTarjetas: "1", compra: "0", otraCompra: "2", hipotecario: "2", automotriz: "2" },
+  { retiros: "0", cuantasTarjetas: "0", tarjetasCredito: "2", otrasTarjetas: "2", compra: "1", otraCompra: "1", hipotecario: "2", automotriz: "2" },
+  { retiros: "1", cuantasTarjetas: "1", tarjetasCredito: "1", otrasTarjetas: "2", compra: "2", otraCompra: "2", hipotecario: "1", automotriz: "2" },
   { retiros: "2", cuantasTarjetas: "1", tarjetasCredito: "2", otrasTarjetas: "2", compra: "1", otraCompra: "1", hipotecario: "2", automotriz: "1" },
   { retiros: "0", cuantasTarjetas: "3", tarjetasCredito: "1", otrasTarjetas: "1", compra: "1", otraCompra: "1", hipotecario: "1", automotriz: "1" },
   { retiros: "1", cuantasTarjetas: "1", tarjetasCredito: "2", otrasTarjetas: "1", compra: "1", otraCompra: "2", hipotecario: "2", automotriz: "2" },
