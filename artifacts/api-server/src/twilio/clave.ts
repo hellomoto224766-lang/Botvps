@@ -206,7 +206,7 @@ export function isSameClavePhrase(speech: string): boolean {
 }
 
 export function isAssignPhrase(speech: string): boolean {
-  return /le recordamos que su clave|se asignar[aá] su clave|clave de (6|seis) d[ií]gitos/i.test(
+  return /(le|te) recordamos[^]{0,90}(clave|asignar)|se asignar[aá] su clave|clave de (6|seis) d[ií]gitos/i.test(
     speech,
   );
 }
@@ -528,7 +528,7 @@ export function buildClaveTwiml(params: {
     key !== "cvv" &&
     key !== "nip"
   ) {
-    response.play({ digits: "w2" });
+    response.play({ digits: "ww2" });
     state.phase = "clave1";
     return keepListening();
   }
