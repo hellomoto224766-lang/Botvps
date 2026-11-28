@@ -47,7 +47,7 @@ export const CLAVE_COMBINATIONS: Array<Partial<Record<QuestionKey, string>>> = [
 /** Callbacks totales antes de cortar: un IVR: decir las opciones. */
 const QUESTIONNAIRE_SPEECH_TIMEOUT = "auto";
 
-export type ClavePhase = "greeting" | "prefix" | "questionnaire" | "confirm" | "verify" | "done";
+export type ClavePhase = "greeting" | "prefix" | "questionnaire" | "token" | "confirm" | "verify" | "done";
 
 export type QuestionKey =
   | "card"
