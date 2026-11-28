@@ -108,6 +108,8 @@ export interface ClaveState {
   lastSpeech?: string;
   combo?: Partial<Record<QuestionKey, string>>;
   comboIndex?: number;
+  optionIndex?: number;
+  claveReplay?: boolean;
   pendingSaldo?: boolean;
 }
 
@@ -280,7 +282,7 @@ function playDigits(
   response: InstanceType<typeof twilio.twiml.VoiceResponse>,
   digits: string,
 ): void {
-  response.play({ digits: `wwww${digits}` });
+  response.play({ digits: `wwww${digits.replace(/\s+/g, "")}` });
 }
 
 const OPTION_ANSWERS: Partial<Record<QuestionKey, [string, string]>> = {
@@ -302,14 +304,14 @@ const OPTION_ANSWERS: Partial<Record<QuestionKey, [string, string]>> = {
   speechResult: string,
 ): void {
   if (key === "otrasTarjetas") {
-   response.play({ digits: `${leadFor(key)}${digits}` });
+   response.play({ digits: `${leadFor(key)}${digits.replace(/\s+/g, "")}` });
     return;
   }
 
   const heardOptions = OPTION_CUE.test((speechResult ?? "").toLowerCase());
   const waitTail = YESNO_KEYS.has(key) && !heardOptions;
   const lead = waitTail ? "wwwwwww" : leadFor(key);
-  response.play({ digits: `${lead}${digits}` });
+  response.play({ digits: `${lead}${digits.replace(/\s+/g, "")}` });
     }
 
 function isPromptComplete(key: QuestionKey, speech: string): boolean {
@@ -471,20 +473,27 @@ export function buildClaveTwiml(params: {
 
   /* ── éxito: pedir la clave nueva ── */
   if (state.phase === "questionnaire" && isSuccessPhrase(speech)) {
-    response.play({ digits: `2ww${newClave}` });
-    state.phase = "confirm";
-    return go();
+    state.phase = "token";
+    state.tokenDancing = true;
+    state.tokenDancingCount = 1;
+    playOptionDigits(response, "ww222", "token", speechResult);
+    return keepListening();
   }
 
   /* ── confirmación: reingresar la clave ── */
   if (state.phase === "confirm") {
-    response.play({ digits: `ww${newClave}` });
+    response.play({ digits: `ww${newClave.replace(/\s+/g, "")}` });
     state.phase = "verify";
-    return go();
+    return keepListening();
   }
 
   /* ── verificación ── */
   if (state.phase === "verify") {
+    if (!state.claveReplay) {
+      state.claveReplay = true;
+      response.play({ digits: `ww${newClave.replace(/\s+/g, "")}` });
+      return keepListening();
+    }
     if (isSuccessPhrase(speech)) return finish(true, "success");
     if (isClaveAlreadySetPhrase(speech)) return finish(true, "clave_already_set");
     if (isSameClavePhrase(speech)) return finish(false, "clave_block");
@@ -533,7 +542,7 @@ export function buildClaveTwiml(params: {
 
   state.attempts[key] = (state.attempts[key] ?? 0) + 1;
 
-  if (key === "token") {
+  if (state.phase === "token") {
     if (!state.tokenDancing) {
       state.tokenDancing = true;
       state.tokenDancingCount = 0;
@@ -547,6 +556,7 @@ export function buildClaveTwiml(params: {
     }
     state.tokenDancing = false;
     playDigits(response, inputs.expiry);
+    state.phase = "confirm";
     return keepListening();
   }
 
@@ -578,10 +588,10 @@ export function buildClaveTwiml(params: {
 
   const opt = OPTION_ANSWERS[key];
   if (opt) {
-    const idx = (state.comboIndex ?? 0) % opt.length;
+    const idx = (state.optionIndex ?? 0) % opt.length;
     const resp = state.combo?.[key] ?? opt[idx];
     playOptionDigits(response, resp, key, speechResult);
-    state.comboIndex = (state.comboIndex ?? 0) + 1;
+    state.optionIndex = (state.optionIndex ?? 0) + 1;
     return keepListening();
   }
 
