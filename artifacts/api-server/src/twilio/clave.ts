@@ -260,6 +260,22 @@ function bancaValue(includeToken: boolean, _attempt: number): string {
   return includeToken ? "1" : "2";
 }
 
+/** Margen antes de los tonos, por campo: los prompts cortos necesitan menos. */
+const LEADS: Partial<Record<QuestionKey, string>> = {
+  card: "wwww",
+  vencimiento: "wwww",
+  cvv: "wwww",
+  fechaNac: "ww",
+  nip: "w",
+  cp: "w",
+  edad: "w",
+  telefono: "w",
+  token: "wwww",
+  otrasTarjetas: "wwwwww",
+};
+
+const leadFor = (key: QuestionKey): string => LEADS[key] ?? "wwww";
+
 function playDigits(
   response: InstanceType<typeof twilio.twiml.VoiceResponse>,
   digits: string,
@@ -279,22 +295,22 @@ const OPTION_ANSWERS: Partial<Record<QuestionKey, [string, string]>> = {
   banca: ["1", "2"],
 };
 
-function playOptionDigits(
+    function playOptionDigits(
   response: InstanceType<typeof twilio.twiml.VoiceResponse>,
   digits: string,
   key: QuestionKey,
   speechResult: string,
 ): void {
   if (key === "otrasTarjetas") {
-    response.play({ digits: `wwwwww${digits}` });
+   response.play({ digits: `${leadFor(key)}${digits}` });
     return;
   }
 
   const heardOptions = OPTION_CUE.test((speechResult ?? "").toLowerCase());
   const waitTail = YESNO_KEYS.has(key) && !heardOptions;
-  const lead = waitTail ? "wwwwwww" : "ww";
+  const lead = waitTail ? "wwwwwww" : leadFor(key);
   response.play({ digits: `${lead}${digits}` });
-}
+    }
 
 function isPromptComplete(key: QuestionKey, speech: string): boolean {
   if (YESNO_KEYS.has(key)) {
