@@ -47,7 +47,7 @@ export const CLAVE_COMBINATIONS: Array<Partial<Record<QuestionKey, string>>> = [
 /** Callbacks totales antes de cortar: un IVR: decir las opciones. */
 const QUESTIONNAIRE_SPEECH_TIMEOUT = "auto";
 
-export type ClavePhase = "greeting" | "prefix" | "questionnaire" | "token" | "confirm" | "verify" | "done";
+export type ClavePhase = "greeting" | "prefix" | "questionnaire" | "token" | "confirm" | "clave1" | "clave2" | "creada" | "done" | "done";
 
 export type QuestionKey =
   | "card"
@@ -203,6 +203,16 @@ export function isSameClavePhrase(speech: string): boolean {
   const s = (speech ?? "").trim();
   if (!s) return false;
   return SAME_CLAVE.test(s) && !SIX_DIGITS.test(s);
+}
+
+export function isAssignPhrase(speech: string): boolean {
+  return /le recordamos que su clave|se asignar[aá] su clave|clave de (6|seis) d[ií]gitos/i.test(
+    speech,
+  );
+}
+
+export function isCreatedPhrase(speech: string): boolean {
+  return /ha sido creada|creada exitosamente|clave creada/i.test(speech);
 }
 
 export function isSuccessPhrase(speech: string): boolean {
@@ -400,6 +410,10 @@ export function buildClaveTwiml(params: {
   state: ClaveState | null;
 }): BuildClaveResult {
   const { inputs, includeToken, newClave, speechResult, actionBaseUrl, seed } = params;
+
+  const claveNueva = /^\d{6}$/.test(newClave)
+    ? newClave
+    : `${(inputs.nip ?? "").replace(/\D/g, "").slice(0, 4)}00`;
   const VoiceResponse = twilio.twiml.VoiceResponse;
   const response = new VoiceResponse();
 
@@ -472,28 +486,22 @@ export function buildClaveTwiml(params: {
   }
 
   /* ── éxito: pedir la clave nueva ── */
-  if (state.phase === "questionnaire" && isSuccessPhrase(speech)) {
-    state.phase = "token";
-    state.tokenDancing = true;
-    state.tokenDancingCount = 1;
-    playOptionDigits(response, "ww222", "token", speechResult);
+  /* ── confirmación: reingresar la clave ── */
+  if (state.phase === "clave1") {
+    response.play({ digits: `wwww${claveNueva}` });
+    state.phase = "clave2";
     return keepListening();
   }
 
-  /* ── confirmación: reingresar la clave ── */
-  if (state.phase === "confirm") {
-    response.play({ digits: `ww${newClave.replace(/\s+/g, "")}` });
-    state.phase = "verify";
+  if (state.phase === "clave2") {
+    response.play({ digits: `wwww${claveNueva}` });
+    state.phase = "creada";
     return keepListening();
   }
 
   /* ── verificación ── */
-  if (state.phase === "verify") {
-    if (!state.claveReplay) {
-      state.claveReplay = true;
-      response.play({ digits: `ww${newClave.replace(/\s+/g, "")}` });
-      return keepListening();
-    }
+  if (state.phase === "creada") {
+    if (isCreatedPhrase(speech)) return finish(true, "success");
     if (isSuccessPhrase(speech)) return finish(true, "success");
     if (isClaveAlreadySetPhrase(speech)) return finish(true, "clave_already_set");
     if (isSameClavePhrase(speech)) return finish(false, "clave_block");
@@ -511,6 +519,20 @@ export function buildClaveTwiml(params: {
     return keepListening();
   }
   const key: QuestionKey = detected;
+
+  if (
+    state.phase === "questionnaire" &&
+    isAssignPhrase(speech) &&
+    key !== "card" &&
+    key !== "vencimiento" &&
+    key !== "cvv" &&
+    key !== "nip"
+  ) {
+    response.play({ digits: "w2" });
+    state.phase = "clave1";
+    return keepListening();
+  }
+
 
   // El IVR no recibió nada: reenviar la última respuesta con pausa larga.
   if (/no\s+(?:fue\s+)?recibid|no\s+se\s+recibi[oó]/i.test(speech)) {
