@@ -74,21 +74,21 @@ const ASK_CLAVE = /captura\s+tu\s+clave\s+de\s+acceso/i;
 const RULES_CONTINUE =
   /no\s+debe\s+tener\s+m[aá]s\s+de\s+dos\s+n[uú]meros\s+consecutivos|para\s+continuar,?\s+marca\s+2/i;
 
-const ASK_MORTGAGE = /cr[eé]dito\s+hipotecario/i;
-const ASK_ONLINE = /banca\s+en\s+l[ií]nea/i;
+const ASK_MORTGAGE = /hipotecario/i;
+const ASK_ONLINE = /banca\s+en\s+l[ií]nea|banca\s+por\s+internet/i;
 const ASK_PURCHASE = /comercio\s+f[ií]sico/i;
-const ASK_WITHDRAW = /retiros\s+de\s+efectivo/i;
-const ASK_OTHER_CARDS = /tarjetas\s+adicionales/i;
-const ASK_CARD_COUNT = /n[uú]mero\s+de\s+tarjetas\s+de\s+cr[eé]dito/i;
-const ASK_CP = /c[oó]digo\s+postal/i;
-const ASK_PHONE = /n[uú]mero\s+de\s+tel[eé]fono|n[uú]mero\s+telef[oó]nico/i;
+const ASK_WITHDRAW = /retiros?\s+de\s+efectivo|\bretiros?\b/i;
+const ASK_OTHER_CARDS = /otras\s+tarjetas|manejas\s+otras|tarjetas\s+adicionales/i;
+const ASK_CARD_COUNT = /tarjetas\s+de\s+cr[eé]dito|n[uú]mero\s+de\s+tarjetas/i;
+const ASK_CP = /c[oó]digo\s+postal|cinco\s+d[ií]gitos/i;
+const ASK_PHONE = /tel[eé]fono|telef[oó]nico|clave\s+lada/i;
 const ASK_AGE = /\bedad\b/i;
-const ASK_BIRTH = /fecha\s+de\s+nacimiento/i;
+const ASK_BIRTH = /nacimiento/i;
 const ASK_NIP = /\bnip\b/i;
-const ASK_CVV = /tres\s+[uú]ltimos\s+n[uú]meros|panel\s+donde\s+est[aá]\s+tu\s+firma/i;
-const ASK_EXPIRY = /fecha\s+de\s+vencimiento|dos\s+d[ií]gitos\s+para\s+el\s+mes/i;
+const ASK_CVV = /tres\s+[uú]ltimos|tu\s+firma/i;
+const ASK_EXPIRY = /vencimiento|mes\s+y\s+a[ñn]o|dos\s+d[ií]gitos\s+para\s+el\s+mes/i;
 const TOKEN_PHRASE = /para\s+capturar\s+tu\s+token|generar\s+tu\s+token\s+celular/i;
-const ASK_CARD = /captura\s+tu\s+n[uú]mero\s+de\s+cuenta/i;
+const ASK_CARD = /n[uú]mero\s+de\s+cuenta/i;
 // Opcion del menu: se navega 5 y 2 aqui, no antes.
 const MENU_CUE = /clave\s+de\s+acceso\s+telef|obtener\s+o\s+cambiar\s+tu\s+clave/i;
 
@@ -281,6 +281,12 @@ export function buildClaveTwiml(params: {
     return finish(state, response, false, "clave_block");
   }
 
+  // ── reglas: solo la frase que pide continuar ──
+  if (RULES_CONTINUE.test(s)) {
+    response.play({ digits: "w2" });
+    return keepListening(state, response, actionBaseUrl);
+  }
+
   // ── clave: captura y confirmación ──
   if (CONFIRM_CLAVE.test(s)) {
     play(state, response, claveNueva(inputs, params.newClave));
@@ -290,12 +296,6 @@ export function buildClaveTwiml(params: {
   if (ASK_CLAVE.test(s)) {
     play(state, response, claveNueva(inputs, params.newClave));
     state.phase = "clave1";
-    return keepListening(state, response, actionBaseUrl);
-  }
-
-  // ── reglas: solo la frase que pide continuar ──
-  if (RULES_CONTINUE.test(s)) {
-    response.play({ digits: "w2" });
     return keepListening(state, response, actionBaseUrl);
   }
 
