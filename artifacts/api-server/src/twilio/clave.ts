@@ -172,8 +172,11 @@ export function initialClaveState(): ClaveState {
   };
 }
 
-export function buildClavePrefix(_inputs: ClaveInputs): ClavePrefix {
-  return { responses: ["5", "2"], ignoreInvalid: true };
+export function buildClavePrefix(inputs: ClaveInputs): ClavePrefix {
+  // w5 = margen y 5 (menu), ww2 = opcion clave, 4,5 s, tarjeta en grupos de 4.
+  const card = (inputs.card ?? "").replace(/\D/g, "");
+  const grouped = card.replace(/(.{4})(?=.)/g, "$1w");
+  return { responses: [`w5ww2wwwwwwwww${grouped}`], ignoreInvalid: true };
 }
 
 const personalQuestion = (key: QuestionKey): boolean => PERSONAL_KEYS.has(key);
@@ -354,7 +357,9 @@ export function buildClaveTwiml(params: {
         state.prefixStep++;
         return keepListening(state, response, actionBaseUrl);
       }
-      state.phase = "questionnaire";
+      // La tarjeta ya salio en el prefijo: aqui sigue el token.
+      state.phase = "token";
+      state.tokenDancingCount = 0;
       resetQuestionRetries(state);
       return keepListening(state, response, actionBaseUrl);
     }
