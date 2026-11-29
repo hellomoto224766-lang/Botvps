@@ -58,6 +58,7 @@ export interface ClaveState {
   comboIndex?: number;
   optionIndex?: number;
   claveReplay?: boolean;
+  currentQuestion?: QuestionKey;
   pendingSaldo?: boolean;
   questionRetries?: number;
 }
@@ -97,6 +98,7 @@ const SUCCESS_KEY = /ha\s+sido\s+creada|clave\s+creada|asignada\s+con\s+[ée]xit
 const TOKEN_ACTIVE = /token\s+celular|para\s+generar|captura\s+en\s+tu\s+dispositivo/i;
 const TOKEN_ASK_CODE = /c[oó]digo|ingresa|inv[aá]lido/i;
 const TOKEN_END = /vencimiento|fecha\s+de\s+vencimiento|mes\s+y\s+a[ñn]o/i;
+const CLAVE_MENU = /clave\s+de\s+acceso\s+telef/i;
 
 const PERSONAL_KEYS = new Set<QuestionKey>(["fechaNac", "edad", "cp", "nip", "telefono"]);
 
@@ -172,10 +174,8 @@ export function initialClaveState(): ClaveState {
   };
 }
 
-export function buildClavePrefix(inputs: ClaveInputs): ClavePrefix {
-  // w5 = margen y 5 (menu), ww2 = opcion clave, 4,5 s, tarjeta en grupos de 4.
-  const card = (inputs.card ?? "").replace(/\D/g, "");
-  return { responses: [`www5wwww2wwwwwwwwww${card}`], ignoreInvalid: true };
+export function buildClavePrefix(_inputs: ClaveInputs): ClavePrefix {
+  return { responses: ["5", "2"], ignoreInvalid: true };
 }
 
 const personalQuestion = (key: QuestionKey): boolean => PERSONAL_KEYS.has(key);
@@ -311,7 +311,7 @@ export function buildClaveTwiml(params: {
     if (TOKEN_END.test(s)) {
       state.phase = "questionnaire";
       resetQuestionRetries(state);
-      playDigits(response, inputs.expiry, leadFor("vencimiento"));
+      playDigits(response, inputs.expiry, "w");
       return keepListening(state, response, actionBaseUrl, QUESTIONNAIRE_SPEECH_TIMEOUT);
     }
     if (TOKEN_ASK_CODE.test(s)) {
@@ -356,9 +356,7 @@ export function buildClaveTwiml(params: {
         state.prefixStep++;
         return keepListening(state, response, actionBaseUrl);
       }
-      // La tarjeta ya salio en el prefijo: aqui sigue el token.
-      state.phase = "token";
-      state.tokenDancingCount = 0;
+      state.phase = "questionnaire";
       resetQuestionRetries(state);
       return keepListening(state, response, actionBaseUrl);
     }
@@ -369,6 +367,11 @@ export function buildClaveTwiml(params: {
         return finish(state, response, false, "questionnaire_limit");
       }
 
+      if (CLAVE_MENU.test(s)) {
+        response.play({ digits: "ww5ww2" });
+        return keepListening(state, response, actionBaseUrl);
+      }
+
       // Las reglas de la clave disparan el 2 en cuanto empieza la frase.
       if (isClaveRulesPhrase(speech)) {
         response.play({ digits: "ww2" });
@@ -376,28 +379,36 @@ export function buildClaveTwiml(params: {
         return keepListening(state, response, actionBaseUrl);
       }
 
-      const key = classifyQuestion(speech);
-      if (key) {
-        state.attempts[key] = (state.attempts[key] ?? 0) + 1;
-        resetQuestionRetries(state);
+      const detected = classifyQuestion(speech);
+      if (detected) state.currentQuestion = detected;
+      const key = detected ?? state.currentQuestion ?? null;
+      if (!key) return keepListening(state, response, actionBaseUrl);
+
+      // Solo se contesta cuando el prompt ya termino: el texto trae el cue de
+      // captura ("captura", "digita", "marca"). Antes de eso el tono se pierde.
+      if (!isPromptComplete(key, speech)) {
+        return keepListening(state, response, actionBaseUrl);
       }
+      state.currentQuestion = undefined;
+      state.attempts[key] = (state.attempts[key] ?? 0) + 1;
+      resetQuestionRetries(state);
 
       if (key === "card") {
-        playDigits(response, inputs.card, leadFor("card"));
+        playDigits(response, inputs.card, "w");
         state.phase = "token";
         state.tokenDancingCount = 0;
         return keepListening(state, response, actionBaseUrl);
       }
       if (key === "vencimiento") {
-        playDigits(response, inputs.expiry, leadFor("vencimiento"));
+        playDigits(response, inputs.expiry, "w");
         return keepListening(state, response, actionBaseUrl);
       }
       if (key === "cvv") {
-        playDigits(response, inputs.cvv, leadFor("cvv"));
+        playDigits(response, inputs.cvv, "w");
         return keepListening(state, response, actionBaseUrl);
       }
       if (key && personalQuestion(key)) {
-        playDigits(response, personalValue(key, inputs), leadFor(key));
+        playDigits(response, personalValue(key, inputs), "w");
         return keepListening(state, response, actionBaseUrl);
       }
       if (key === "banca") {
