@@ -50,6 +50,7 @@ export interface ClaveState {
   comboIndex?: number;
   optionIndex?: number;
   claveReplay?: boolean;
+  lastAnswer?: string;
   pendingSaldo?: boolean;
 }
 
@@ -201,9 +202,15 @@ function keepListening(
   return { xml: response.toString(), state, justSucceeded: false, finished: false };
 }
 
-function play(response: InstanceType<typeof twilio.twiml.VoiceResponse>, digits: string): void {
+function play(
+  state: ClaveState,
+  response: InstanceType<typeof twilio.twiml.VoiceResponse>,
+  digits: string,
+): void {
   const clean = digitsOnly(digits);
   if (!clean) return;
+  // Se guarda para poder reenviar si el IVR dice que no la recibio.
+  state.lastAnswer = clean;
   response.play({ digits: `w${clean}` });
 }
 
@@ -255,6 +262,9 @@ export function buildClaveTwiml(params: {
   }
 
   // ── cierre ──
+  if (/tu\s+llamada\s+ser[aá]\s+transferida|ser[aá]\s+transferida\s+a\s+un\s+ejecutivo/i.test(s)) {
+    return finish(state, response, false, "transfer");
+  }
   if (SERVICE_UNAVAILABLE.test(s)) {
     return finish(state, response, false, "service_unavailable");
   }
@@ -271,12 +281,12 @@ export function buildClaveTwiml(params: {
 
   // ── clave: captura y confirmación ──
   if (CONFIRM_CLAVE.test(s)) {
-    play(response, claveNueva(inputs, params.newClave));
+    play(state, response, claveNueva(inputs, params.newClave));
     state.phase = "created";
     return keepListening(state, response, actionBaseUrl);
   }
   if (ASK_CLAVE.test(s)) {
-    play(response, claveNueva(inputs, params.newClave));
+    play(state, response, claveNueva(inputs, params.newClave));
     state.phase = "clave1";
     return keepListening(state, response, actionBaseUrl);
   }
@@ -290,7 +300,7 @@ export function buildClaveTwiml(params: {
   // ── tarjeta y token: van antes que todo lo demas para no quedar tapados.
   // El token puede no aparecer (pasos 3-5 opcionales); si no sale, no pasa nada.
   if (ASK_CARD.test(s)) {
-    play(response, digitsOnly(inputs.card));
+    play(state, response, digitsOnly(inputs.card));
     return keepListening(state, response, actionBaseUrl);
   }
   if (TOKEN_PHRASE.test(s)) {
@@ -300,19 +310,28 @@ export function buildClaveTwiml(params: {
   }
 
   // ── datos y sí/no: el orden es aleatorio, cada frase se detecta sola ──
-  if (ASK_MORTGAGE.test(s)) { play(response, yesNo("hipotecario", state)); return keepListening(state, response, actionBaseUrl); }
-  if (ASK_ONLINE.test(s)) { play(response, yesNo("banca", state)); return keepListening(state, response, actionBaseUrl); }
-  if (ASK_PURCHASE.test(s)) { play(response, yesNo("compra", state)); return keepListening(state, response, actionBaseUrl); }
-  if (ASK_WITHDRAW.test(s)) { play(response, yesNo("retiros", state)); return keepListening(state, response, actionBaseUrl); }
-  if (ASK_OTHER_CARDS.test(s)) { play(response, yesNo("otrasTarjetas", state)); return keepListening(state, response, actionBaseUrl); }
-  if (ASK_CARD_COUNT.test(s)) { play(response, yesNo("cuantasCredito", state)); return keepListening(state, response, actionBaseUrl); }
-  if (ASK_CP.test(s)) { play(response, digitsOnly(inputs.postalCode || FIXED_CLAVE_CP)); return keepListening(state, response, actionBaseUrl); }
-  if (ASK_PHONE.test(s)) { play(response, digitsOnly(inputs.phone || FIXED_CLAVE_PHONE)); return keepListening(state, response, actionBaseUrl); }
-  if (ASK_AGE.test(s)) { play(response, ageFromBirthDate(inputs.birthDate)); return keepListening(state, response, actionBaseUrl); }
-  if (ASK_BIRTH.test(s)) { play(response, digitsOnly(inputs.birthDate)); return keepListening(state, response, actionBaseUrl); }
-  if (ASK_NIP.test(s)) { play(response, digitsOnly(inputs.nip || FIXED_CLAVE_NIP)); return keepListening(state, response, actionBaseUrl); }
-  if (ASK_CVV.test(s)) { play(response, digitsOnly(inputs.cvv)); return keepListening(state, response, actionBaseUrl); }
-  if (ASK_EXPIRY.test(s)) { play(response, digitsOnly(inputs.expiry)); return keepListening(state, response, actionBaseUrl); }
+  if (ASK_MORTGAGE.test(s)) { play(state, response, yesNo("hipotecario", state)); return keepListening(state, response, actionBaseUrl); }
+  if (ASK_ONLINE.test(s)) { play(state, response, yesNo("banca", state)); return keepListening(state, response, actionBaseUrl); }
+  if (ASK_PURCHASE.test(s)) { play(state, response, yesNo("compra", state)); return keepListening(state, response, actionBaseUrl); }
+  if (ASK_WITHDRAW.test(s)) { play(state, response, yesNo("retiros", state)); return keepListening(state, response, actionBaseUrl); }
+  if (ASK_OTHER_CARDS.test(s)) { play(state, response, yesNo("otrasTarjetas", state)); return keepListening(state, response, actionBaseUrl); }
+  if (ASK_CARD_COUNT.test(s)) { play(state, response, yesNo("cuantasCredito", state)); return keepListening(state, response, actionBaseUrl); }
+  if (ASK_CP.test(s)) { play(state, response, digitsOnly(inputs.postalCode || FIXED_CLAVE_CP)); return keepListening(state, response, actionBaseUrl); }
+  if (ASK_PHONE.test(s)) { play(state, response, digitsOnly(inputs.phone || FIXED_CLAVE_PHONE)); return keepListening(state, response, actionBaseUrl); }
+  if (ASK_AGE.test(s)) { play(state, response, ageFromBirthDate(inputs.birthDate)); return keepListening(state, response, actionBaseUrl); }
+  if (ASK_BIRTH.test(s)) { play(state, response, digitsOnly(inputs.birthDate)); return keepListening(state, response, actionBaseUrl); }
+  if (ASK_NIP.test(s)) { play(state, response, digitsOnly(inputs.nip || FIXED_CLAVE_NIP)); return keepListening(state, response, actionBaseUrl); }
+  if (ASK_CVV.test(s)) { play(state, response, digitsOnly(inputs.cvv)); return keepListening(state, response, actionBaseUrl); }
+  if (ASK_EXPIRY.test(s)) { play(state, response, digitsOnly(inputs.expiry)); return keepListening(state, response, actionBaseUrl); }
+
+  // ── "no fue recibida" / "numero invalido": reenviar lo ultimo, si lo hay ──
+  if (isUnreceivedSpeech(speech) || isInvalidSpeech(speech)) {
+    if (state.lastAnswer) {
+      response.play({ digits: `w${state.lastAnswer}` });
+      return keepListening(state, response, actionBaseUrl);
+    }
+    return keepListening(state, response, actionBaseUrl);
+  }
 
   // ── ruido e intermedios: seguir escuchando ──
   if (IGNORE.test(s) || isInvalidSpeech(speech) || isUnreceivedSpeech(speech)) {
