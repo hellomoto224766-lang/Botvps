@@ -175,8 +175,7 @@ export function initialClaveState(): ClaveState {
 export function buildClavePrefix(inputs: ClaveInputs): ClavePrefix {
   // w5 = margen y 5 (menu), ww2 = opcion clave, 4,5 s, tarjeta en grupos de 4.
   const card = (inputs.card ?? "").replace(/\D/g, "");
-  const grouped = card.replace(/(.{4})(?=.)/g, "$1w");
-  return { responses: [`w5ww2wwwwwwwww${grouped}`], ignoreInvalid: true };
+  return { responses: [`www5wwww2wwwwwwwwww${card}`], ignoreInvalid: true };
 }
 
 const personalQuestion = (key: QuestionKey): boolean => PERSONAL_KEYS.has(key);
