@@ -89,6 +89,8 @@ const ASK_CVV = /tres\s+[uú]ltimos\s+n[uú]meros|panel\s+donde\s+est[aá]\s+tu\
 const ASK_EXPIRY = /fecha\s+de\s+vencimiento|dos\s+d[ií]gitos\s+para\s+el\s+mes/i;
 const TOKEN_PHRASE = /para\s+capturar\s+tu\s+token|generar\s+tu\s+token\s+celular/i;
 const ASK_CARD = /captura\s+tu\s+n[uú]mero\s+de\s+cuenta/i;
+// Opcion del menu: se navega 5 y 2 aqui, no antes.
+const MENU_CUE = /clave\s+de\s+acceso\s+telef|obtener\s+o\s+cambiar\s+tu\s+clave/i;
 
 const QUESTION_RX: Array<[QuestionKey, RegExp]> = [
   ["card", ASK_CARD], ["token", TOKEN_PHRASE], ["vencimiento", ASK_EXPIRY],
@@ -294,6 +296,12 @@ export function buildClaveTwiml(params: {
   // ── reglas: solo la frase que pide continuar ──
   if (RULES_CONTINUE.test(s)) {
     response.play({ digits: "w2" });
+    return keepListening(state, response, actionBaseUrl);
+  }
+
+  // ── menu: la tarjeta no se manda aqui o el 0 se toma como opcion ──
+  if (MENU_CUE.test(s)) {
+    response.play({ digits: "ww5wwww2" });
     return keepListening(state, response, actionBaseUrl);
   }
 
