@@ -116,7 +116,7 @@ export function buildSaldoTwiml(params: {
 
   const sendCode = (): BuildSaldoResult => {
     const code = String(inputs.accessCode ?? "").replace(/[^0-9*#]/g, "");
-    response.play({ digits: `www${code}` });
+    response.play({ digits: `ww${code}` });
     state.phase = "awaitCue";
     state.danceCount = 0;
     listen();
@@ -124,7 +124,7 @@ export function buildSaldoTwiml(params: {
   };
 
   const startDance = (): BuildSaldoResult => {
-    response.play({ digits: "ww2" });
+    response.play({ digits: "2" });
     state.phase = "dance";
     state.danceCount = 1;
     listen();
@@ -132,7 +132,7 @@ export function buildSaldoTwiml(params: {
   };
 
   const pressThree = (): BuildSaldoResult => {
-    response.play({ digits: "ww3" });
+    response.play({ digits: "w3" });
     state.phase = "afterCard";
     listen();
     return go();
@@ -169,7 +169,7 @@ export function buildSaldoTwiml(params: {
 
   switch (state.phase) {
     case "menu": {
-      response.play({ digits: "ww2" });
+      response.play({ digits: "2" });
       state.phase = "card";
       listen();
       return go();
