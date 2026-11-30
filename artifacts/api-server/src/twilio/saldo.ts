@@ -178,14 +178,14 @@ export function buildSaldoTwiml(params: {
     case "card": {
       if (REJECTED.test(s) && !CARD.test(s)) {
         if (!retry("card", 2)) return finish(false, "card_rejected");
-        response.play({ digits: `www${inputs.card}` });
+        response.play({ digits: `wwww${inputs.card}` });
         listen();
         return go();
       }
       if (TOKEN.test(s) && !CARD.test(s)) return startDance();
       if (CODE.test(s)) return sendCode();
       if (CARD.test(s)) {
-        response.play({ digits: `ww${inputs.card}` });
+        response.play({ digits: `wwwww${inputs.card}` });
         state.phase = "afterCard";
         listen();
         return go();
@@ -199,7 +199,7 @@ export function buildSaldoTwiml(params: {
       // Tarjeta rechazada: reenviarla.
       if (REJECTED.test(s) && !CARD.test(s) && !CODE.test(s) && !TOKEN.test(s)) {
         if (!retry("card", 3)) return finish(false, "card_rejected");
-        response.play({ digits: `www${inputs.card}` });
+        response.play({ digits: `wwww${inputs.card}` });
         listen();
         return go();
       }
