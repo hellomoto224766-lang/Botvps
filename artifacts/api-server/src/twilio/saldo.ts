@@ -210,7 +210,7 @@ export function buildSaldoTwiml(params: {
         const transcribe = transcribeCallback(actionBaseUrl);
         const recording = recordingCallback(actionBaseUrl);
         response.record({
-          maxLength: 20,
+          maxLength: 50,
           transcribe: true,
           ...(transcribe ? { transcribeCallback: transcribe } : {}),
           ...(recording
