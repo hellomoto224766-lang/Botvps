@@ -193,25 +193,35 @@ export function buildSaldoTwiml(params: {
       return keepListening(state, response, actionBaseUrl);
     }
 
-    // Clave capturada: 2 s, 1, 1 s, 1, 1 s y grabar 20 s para transcribir.
+    // Clave capturada: se insiste con 1 1 hasta que empiece el saldo.
     case "code": {
-      response.pause({ length: 2 });
-      response.play({ digits: "w1" });
+      const grabar = (): BuildSaldoResult => {
+        const callback = transcribeCallback(actionBaseUrl);
+        response.record({
+          maxLength: 20,
+          transcribe: true,
+          ...(callback ? { transcribeCallback: callback } : {}),
+          action: actionBaseUrl,
+          method: "POST",
+          playBeep: false,
+        });
+        state.phase = "done";
+        state.succeeded = true;
+        return { xml: response.toString(), state, finished: false };
+      };
+
+      // Ya se esta leyendo el saldo: se graba aqui.
+      if (BALANCE_MONOLOGUE.test(s)) return grabar();
+
+      state.retries = (state.retries ?? 0) + 1;
+      // Cuatro turnos de margen para que el IVR pida el 1; luego se graba igual.
+      if (state.retries > 4) return grabar();
+
       response.pause({ length: 1 });
       response.play({ digits: "w1" });
       response.pause({ length: 1 });
-      const callback = transcribeCallback(actionBaseUrl);
-      response.record({
-        maxLength: 20,
-        transcribe: true,
-        ...(callback ? { transcribeCallback: callback } : {}),
-        action: actionBaseUrl,
-        method: "POST",
-        playBeep: false,
-      });
-      state.phase = "done";
-      state.succeeded = true;
-      return { xml: response.toString(), state, finished: false };
+      response.play({ digits: "w1" });
+      return keepListening(state, response, actionBaseUrl);
     }
 
     default:
