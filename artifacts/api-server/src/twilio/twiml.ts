@@ -23,7 +23,7 @@ export const LISTEN = {
    * y el sistema avanzaba a ciegas mandando el dato equivocado (p. ej. la clave
    * de acceso metida donde el IVR todavía esperaba la tarjeta).
    */
-  timeout: 20,
+  timeout: 25,
   /** Pausa (s) entre tonos que se envían juntos en una misma respuesta. */
   gapBetweenDigits: 2,
   /**

@@ -148,6 +148,11 @@ export function buildSaldoTwiml(params: {
 
     // Cualquiera de los tres caminos: clave directa, token o monologo.
     case "awaitCue": {
+      // El IVR puede repetir la tarjeta (y el Play largo se corta con el timeout).
+      if (ASK_CARD.test(s)) {
+        play(response, digitsOnly(inputs.card), CARD_LEAD);
+        return keepListening(state, response, actionBaseUrl);
+      }
       if (ASK_CLAVE.test(s)) {
         play(response, digitsOnly(inputs.accessCode));
         state.phase = "code";
