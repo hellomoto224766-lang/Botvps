@@ -38,7 +38,7 @@ const TRANSFER = /tu\s+llamada\s+ser[aá]\s+transferida|transferida\s+a\s+un\s+e
 const SERVICE_UNAVAILABLE = /servicio\s+no\s+se\s+encuentra\s+disponible|fuera\s+de\s+servicio/i;
 
 // w = 0,5 s. La tarjeta necesita colchon largo; el resto va con la clave.
-const CARD_LEAD = "wwww";
+const CARD_LEAD = "wwwwwwww";
 const CLAVE_LEAD = "ww";
 
 export function initialSaldoState(): SaldoState {
@@ -127,16 +127,14 @@ export function buildSaldoTwiml(params: {
   if (SERVICE_UNAVAILABLE.test(s)) return finish(state, response, false, "service_unavailable");
 
   switch (state.phase) {
-    // Tiempos fijos desde que inicia: 5 s para el 2 y la tarjeta a los 20 s.
-    // 10 w = 5 s, 30 w = 15 s (5 + 15 = 20).
+    // 5 s y el 2. La tarjeta se manda al oir su frase, igual que en clave.
     case "start": {
-      const card = digitsOnly(inputs.card);
-      response.play({ digits: `wwwwwwwwww2${"w".repeat(30)}${card}` });
-      state.phase = "awaitCue";
+      response.play({ digits: "wwwwwwwwww2" });
+      state.phase = "card";
       return keepListening(state, response, actionBaseUrl);
     }
 
-    // Tarjeta.
+    // Tarjeta: mismo criterio que en clave, frase exacta y colchon largo.
     case "card": {
       if (ASK_CARD.test(s)) {
         play(response, digitsOnly(inputs.card), CARD_LEAD);
