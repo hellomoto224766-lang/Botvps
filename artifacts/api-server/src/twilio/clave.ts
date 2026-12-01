@@ -213,7 +213,7 @@ function play(
   if (!clean) return;
   // Se guarda para poder reenviar si el IVR dice que no la recibio.
   state.lastAnswer = clean;
-  response.play({ digits: `w${clean}` });
+  response.play({ digits: `ww${clean}` });
 }
 
 // ── PRINCIPAL ────────────────────────────────────────────────────────
@@ -283,7 +283,7 @@ export function buildClaveTwiml(params: {
 
   // ── reglas: solo la frase que pide continuar ──
   if (RULES_CONTINUE.test(s)) {
-    response.play({ digits: "w2" });
+    response.play({ digits: "ww2" });
     return keepListening(state, response, actionBaseUrl);
   }
 

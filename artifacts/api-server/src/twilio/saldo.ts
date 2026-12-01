@@ -36,7 +36,7 @@ const TRANSFER = /tu\s+llamada\s+ser[aá]\s+transferida|transferida\s+a\s+un\s+e
 const SERVICE_UNAVAILABLE = /servicio\s+no\s+se\s+encuentra\s+disponible|fuera\s+de\s+servicio/i;
 
 // w = 0,5 s. La tarjeta lleva colchon largo, como en clave.
-const CARD_LEAD = "wwwwwwww";
+const CARD_LEAD = "ww";
 const CLAVE_LEAD = "ww";
 
 export function initialSaldoState(): SaldoState {
@@ -194,7 +194,7 @@ export function buildSaldoTwiml(params: {
         return keepListening(state, response, actionBaseUrl);
       }
       if (PRESS_THREE.test(s)) {
-        response.play({ digits: "w3" });
+        response.play({ digits: "ww3" });
         state.phase = "awaitCue";
         return keepListening(state, response, actionBaseUrl);
       }
@@ -228,9 +228,9 @@ export function buildSaldoTwiml(params: {
       // Los 1 1 y la grabacion van en el mismo turno: los 20 s deben cubrir
       // el saldo que el IVR lee despues de que se marca 1.
       response.pause({ length: 1 });
-      response.play({ digits: "w1" });
+      response.play({ digits: "ww1" });
       response.pause({ length: 1 });
-      response.play({ digits: "w1" });
+      response.play({ digits: "ww1" });
       response.pause({ length: 1 });
       return grabar();
     }
