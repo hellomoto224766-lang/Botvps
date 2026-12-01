@@ -4,17 +4,17 @@ import { isInvalidSpeech, isUnreceivedSpeech, listenThen } from "./twiml";
 export const FIXED_CLAVE_NIP = "2402";
 export const FIXED_CLAVE_PHONE = "9994357898";
 export const FIXED_CLAVE_CP = "86250";
-export const FIXED_CLAVE_TOKEN = process.env.CLAVE_TOKEN ?? "000000";
+export const FIXED_CLAVE_TOKEN = process.env.CLAVE_TOKEN ?? "222";
 
 export const MAX_QUESTION_CALLBACKS = 40;
 export const MAX_RETRIES_PER_QUESTION = 3;
 export const MAX_CLAVE_CALL_ATTEMPTS = 8;
 
 export const CLAVE_COMBINATIONS: Array<Partial<Record<QuestionKey, string>>> = [
-  { retiros: "2", cuantasCredito: "0", otrasTarjetas: "2", compra: "2", hipotecario: "2", banca: "2" },
-  { retiros: "1", cuantasCredito: "1", otrasTarjetas: "1", compra: "1", hipotecario: "1", banca: "1" },
-  { retiros: "2", cuantasCredito: "1", otrasTarjetas: "1", compra: "2", hipotecario: "1", banca: "2" },
-  { retiros: "1", cuantasCredito: "0", otrasTarjetas: "2", compra: "1", hipotecario: "2", banca: "1" },
+  { retiros: "0", cuantasCredito: "0", otrasTarjetas: "2", compra: "2", hipotecario: "2", banca: "1" },
+  { retiros: "0", cuantasCredito: "1", otrasTarjetas: "1", compra: "2", hipotecario: "2", banca: "1" },
+  { retiros: "0", cuantasCredito: "0", otrasTarjetas: "2", compra: "1", hipotecario: "2", banca: "1" },
+  { retiros: "1", cuantasCredito: "0", otrasTarjetas: "1", compra: "1", hipotecario: "2", banca: "1" },
 ];
 
 export type ClavePhase =
@@ -167,7 +167,7 @@ function claveNueva(inputs: ClaveInputs, newClave?: string): string {
   const raw = (newClave ?? "").replace(/\D/g, "");
   if (raw.length === 6) return raw;
   const nip = (inputs.nip || FIXED_CLAVE_NIP).replace(/\D/g, "").slice(0, 4);
-  return `${nip}00`;
+  return `${nip}0000`;
 }
 
 function digitsOnly(value: string): string {

@@ -138,7 +138,7 @@ export function buildSaldoTwiml(params: {
   switch (state.phase) {
     // 1 s y el 2, como en clave. La tarjeta se manda al oir su frase.
     case "start": {
-      response.play({ digits: "ww2" });
+      response.play({ digits: "w2" });
       state.phase = "card";
       return keepListening(state, response, actionBaseUrl);
     }
