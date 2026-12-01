@@ -312,7 +312,7 @@ export function buildClaveTwiml(params: {
     return keepListening(state, response, actionBaseUrl);
   }
   if (TOKEN_PHRASE.test(s)) {
-    response.play({ digits: "2wwww222wwwwww222" });
+    response.play({ digits: "wwwww2wwww222wwwwww222" });
     state.tokenDancing = true;
     return keepListening(state, response, actionBaseUrl);
   }
