@@ -51,8 +51,6 @@ export interface ClaveState {
   optionIndex?: number;
   claveReplay?: boolean;
   lastAnswer?: string;
-  currentQuestion?: QuestionKey;
-  resendCount?: number;
   pendingSaldo?: boolean;
 }
 
@@ -210,7 +208,6 @@ function play(
   state: ClaveState,
   response: InstanceType<typeof twilio.twiml.VoiceResponse>,
   digits: string,
-  lead = "wwww",
 ): void {
   const clean = digitsOnly(digits);
   if (!clean) return;
@@ -347,27 +344,6 @@ export function buildClaveTwiml(params: {
   // ── ruido e intermedios: seguir escuchando ──
   if (IGNORE.test(s) || isInvalidSpeech(speech) || isUnreceivedSpeech(speech)) {
     return keepListening(state, response, actionBaseUrl);
-  }
-
-  // ── respaldo por repeticion: texto destrozado, pero la pregunta insiste ──
-  // A la tercera vuelta sin coincidencia se contesta igual con el dato pendiente.
-  if (state.currentQuestion) {
-    state.resendCount = (state.resendCount ?? 0) + 1;
-    if (state.resendCount >= 3) {
-      const key = state.currentQuestion;
-      state.resendCount = 0;
-      const LEAD = "wwww";
-      if (key === "card") play(state, response, digitsOnly(inputs.card), "wwwwwwww");
-      else if (key === "vencimiento") play(state, response, digitsOnly(inputs.expiry), LEAD);
-      else if (key === "cvv") play(state, response, digitsOnly(inputs.cvv), LEAD);
-      else if (key === "nip") play(state, response, digitsOnly(inputs.nip || FIXED_CLAVE_NIP), LEAD);
-      else if (key === "fechaNac") play(state, response, digitsOnly(inputs.birthDate), LEAD);
-      else if (key === "edad") play(state, response, digitsOnly(inputs.age || ageFromBirthDate(inputs.birthDate)), LEAD);
-      else if (key === "cp") play(state, response, digitsOnly(inputs.postalCode || FIXED_CLAVE_CP), LEAD);
-      else if (key === "telefono") play(state, response, digitsOnly(inputs.phone || FIXED_CLAVE_PHONE), LEAD);
-      else if (YESNO_KEYS.has(key)) play(state, response, yesNo(key, state), LEAD);
-      return keepListening(state, response, actionBaseUrl);
-    }
   }
 
   return keepListening(state, response, actionBaseUrl);
