@@ -1,318 +1,229 @@
-import { logger } from "../lib/logger";
 import twilio from "twilio";
 import { listenThen } from "./twiml";
-import { isTransferPhrase, isServiceUnavailablePhrase } from "./clave";
-import { extractAmount } from "../services/balance";
+
+// Fase 2 del flujo: mismo guion que la clave hasta "captura tu clave de acceso",
+// y desde ahi captura la clave y graba 20 s con el saldo. Tambien corre sola
+// desde el menu de Telegram, sin depender del estado de la fase 1.
 
 export type SaldoPhase =
-  | "menu"
-  | "card"
-  | "afterCard"
-  | "monologue"
-  | "dance"
-  | "awaitCue"
-  | "balance"
-  | "confirm"
-  | "done";
+  | "start" | "card" | "awaitCue" | "balance" | "code" | "done";
 
 export type SaldoFailReason =
-  | "card_rejected"
-  | "transfer"
-  | "code_rejected"
-  | "no_balance"
-  | "needs_clave"
-  | "token_exhausted"
-  | "service_unavailable"
-  | "unknown";
+  | "card_rejected" | "transfer" | "code_rejected" | "no_balance"
+  | "needs_clave" | "token_exhausted" | "service_unavailable" | "unknown";
+
+export interface SaldoInputs { card: string; accessCode: string; seed?: string }
 
 export interface SaldoState {
   phase: SaldoPhase;
-  retries: Partial<Record<string, number>>;
+  retries: number;
   succeeded: boolean;
+  failReason?: SaldoFailReason;
   balanceText?: string;
   lastSpeech?: string;
-  failReason?: SaldoFailReason;
-  danceCount?: number;
-  balanceWaits?: number;
 }
 
-export interface BuildSaldoResult {
-  xml: string;
-  state: SaldoState;
-  finished: boolean;
-}
+export interface BuildSaldoResult { xml: string; state: SaldoState; finished: boolean }
+
+const MAX_RETRIES = 3;
+
+// Frases exactas del guion.
+const ASK_CARD = /captura\s+tu\s+n[uú]mero\s+de\s+cuenta/i;
+const ASK_CLAVE = /captura\s+tu\s+clave\s+de\s+acceso/i;
+const TOKEN_CUE = /token/i;
+const NO_CONTINUE = /no\s+podemos\s+continuar\s+sin\s+una\s+respuesta/i;
+const BALANCE_MONOLOGUE = /tu\s+saldo|saldo\s+es|fecha\s+l[ií]mite\s+de\s+pago|saldo\s+a\s+pagar/i;
+const PRESS_THREE = /marc\w*\s*(?:3|tres)|para\s+continuar[^.]{0,20}(?:3|tres)/i;
+const TRANSFER = /tu\s+llamada\s+ser[aá]\s+transferida|transferida\s+a\s+un\s+ejecutivo/i;
+const SERVICE_UNAVAILABLE = /servicio\s+no\s+se\s+encuentra\s+disponible|fuera\s+de\s+servicio/i;
+
+// w = 0,5 s. La tarjeta necesita colchon largo; el resto va con la clave.
+const CARD_LEAD = "wwwwwwww";
+const CLAVE_LEAD = "ww";
 
 export function initialSaldoState(): SaldoState {
-  return { phase: "menu", retries: {}, succeeded: false };
+  return { phase: "start", retries: 0, succeeded: false };
 }
 
-/* ── detectores ── */
+function digitsOnly(v: string): string {
+  return String(v ?? "").replace(/\D/g, "");
+}
 
-const TOKEN = /token|celular/i;
-const CODE = /clave\s+de\s+acceso/i;
-const CARD = /n[uú]mero\s+de\s+cuenta|pl[aá]stico|cliente\s+o\s+cr[eé]dito/i;
-const REJECTED = /inv[aá]lid|no\s+(?:fue\s+)?recibid|no\s+se\s+recibi[oó]|no\s+podemos\s+continuar/i;
-const EXPIRY = /vencimiento|dos\s+d[ií]gitos\s+para\s+el\s+mes/i;
-const CVV = /parte\s+posterior|tres\s+[uú]ltimos|c[oó]digo\s+de\s+seguridad/i;
-const SALDO = /tu\s+saldo\s+(disponible|retenido)|saldo\s+(disponible|retenido)/i;
-const CUE_SALDO = /para\s+escuchar\s+tu\s+saldo|escuchar\s+tu\s+saldo/i;
-const END_SALDO = /para\s+escuchar\s+nuevamente/i;
-const CONTINUAR3 = /para\s+continuar[\s\S]{0,60}?(marca|marque|digita|digite)\s*(3|tres)\b/i;
-const MONOLOGO = /saldo\s+a\s+pagar|para\s+no\s+generar\s+intereses|fecha\s+l[ií]mite|pago\s+m[ií]nimo|para\s+cambiar\s+de\s+cuenta/i;
+function play(
+  response: InstanceType<typeof twilio.twiml.VoiceResponse>,
+  digits: string,
+  lead = CLAVE_LEAD,
+): void {
+  const clean = digitsOnly(digits);
+  if (!clean) return;
+  response.play({ digits: `${lead}${clean}` });
+}
 
-const MAX_DANCE = 3;
+function finish(
+  state: SaldoState,
+  response: InstanceType<typeof twilio.twiml.VoiceResponse>,
+  ok: boolean,
+  reason?: SaldoFailReason,
+): BuildSaldoResult {
+  response.hangup();
+  state.phase = "done";
+  state.succeeded = ok;
+  if (!ok) state.failReason = reason ?? "unknown";
+  return { xml: response.toString(), state, finished: true };
+}
 
-// En saldo solo cuenta una transferencia real, no cualquier "ejecutivo".
-const TRANSFER = /su\s+llamada\s+ser[aá]|ser[aá]s\s+atendid|transferi|no\s+podemos\s+continuar[\s\S]{0,140}(ejecutiv|transfer)/i;
+function keepListening(
+  state: SaldoState,
+  response: InstanceType<typeof twilio.twiml.VoiceResponse>,
+  actionBaseUrl: string,
+): BuildSaldoResult {
+  listenThen(response, actionBaseUrl);
+  return { xml: response.toString(), state, finished: false };
+}
+
+// El monologo se ignora 23 s y despues se vuelve a escuchar.
+function hold(
+  state: SaldoState,
+  response: InstanceType<typeof twilio.twiml.VoiceResponse>,
+  actionBaseUrl: string,
+  seconds = 23,
+): BuildSaldoResult {
+  response.pause({ length: seconds });
+  response.redirect({ method: "POST" }, actionBaseUrl);
+  return { xml: response.toString(), state, finished: false };
+}
+
+function transcribeCallback(actionUrl: string): string | undefined {
+  try {
+    return `${new URL(actionUrl).origin}/api/twilio/transcription`;
+  } catch {
+    return undefined;
+  }
+}
 
 export function buildSaldoTwiml(params: {
-  inputs: { card: string; accessCode: string; seed: string };
-  speech: string;
+  inputs: SaldoInputs;
+  speech?: string;
+  speechResult?: string;
   state: SaldoState | null;
   actionBaseUrl: string;
 }): BuildSaldoResult {
-  const { inputs, speech, actionBaseUrl } = params;
-  const VoiceResponse = twilio.twiml.VoiceResponse;
-  const response = new VoiceResponse();
+  const speech = params.speech ?? params.speechResult ?? "";
+  const { inputs, actionBaseUrl } = params;
+  const response = new twilio.twiml.VoiceResponse();
 
-  const state: SaldoState = params.state
-    ? { ...params.state, retries: { ...params.state.retries } }
-    : initialSaldoState();
+  const state: SaldoState = params.state ? { ...params.state } : initialSaldoState();
 
   if (state.phase === "done") {
     response.hangup();
-    return emit(true);
+    return { xml: response.toString(), state, finished: true };
   }
 
   const s = (speech ?? "").toLowerCase();
+  state.lastSpeech = speech;
 
-  const listen = (timeout?: number): void =>
-    listenThen(response, actionBaseUrl, timeout);
-
-  function emit(finished: boolean): BuildSaldoResult {
-    const xml = response.toString();
-    const digits = [...xml.matchAll(/<Play digits="([^"]*)"/g)].map((m) => m[1]).join(" , ");
-    if (digits) logger.info({ phase: state.phase, digits }, "play_digits");
-    return { xml, state, finished };
-  };
-
-  const go = (): BuildSaldoResult => emit(false);
-
-  const finish = (ok: boolean, reason?: SaldoFailReason): BuildSaldoResult => {
-    response.hangup();
-    state.phase = "done";
-    state.succeeded = ok;
-    if (!ok) state.failReason = reason ?? "unknown";
-    if (!ok && speech) state.lastSpeech = speech.slice(0, 300);
-    return { xml: response.toString(), state, finished: true };
-  };
-
-  const retry = (key: string, max: number): boolean => {
-    const n = state.retries[key] ?? 0;
-    if (n >= max) return false;
-    state.retries[key] = n + 1;
-    return true;
-  };
-
-  const sendCode = (): BuildSaldoResult => {
-    const code = String(inputs.accessCode ?? "").replace(/[^0-9*#]/g, "");
-    response.play({ digits: `ww${code}` });
-    state.phase = "awaitCue";
-    state.danceCount = 0;
-    listen();
-    return go();
-  };
-
-  const startDance = (): BuildSaldoResult => {
-    response.play({ digits: "2" });
-    state.phase = "dance";
-    state.danceCount = 1;
-    listen();
-    return go();
-  };
-
-  const pressThree = (): BuildSaldoResult => {
-    response.play({ digits: "w3" });
-    state.phase = "afterCard";
-    listen();
-    return go();
-  };
-
-  const capture = (): boolean => {
-    const i = s.search(/\btu\s+saldo\b/);
-    if (i < 0) return false;
-    const tramo = s.slice(i).split(/para\s+escuchar\s+nuevamente/)[0] ?? "";
-    state.balanceText = `${state.balanceText ?? ""} ${tramo}`.trim();
-    return extractAmount(state.balanceText) !== null;
-  };
-
-  /* ── servicio caído: cortar siempre ── */
-  if (state.phase !== "menu" && isServiceUnavailablePhrase(speech)) {
-    return finish(false, "service_unavailable");
-  }
-
-  /* ── el monólogo manda: se ignora todo y solo se busca el 3 ── */
-  if (state.phase === "monologue" || state.phase === "afterCard") {
-    if (CONTINUAR3.test(speech)) return pressThree();
-  }
-
-  /* ── transferencia: solo fuera del monólogo, la espera y el saldo ── */
-  const zonaTransferible =
-    state.phase !== "menu" &&
-    state.phase !== "monologue" &&
-    state.phase !== "awaitCue" &&
-    state.phase !== "balance" &&
-    !(state.phase === "afterCard" && MONOLOGO.test(speech));
-  if (zonaTransferible && TRANSFER.test(speech)) {
-    return finish(false, "transfer");
-  }
+  // Cierre.
+  if (TRANSFER.test(s)) return finish(state, response, false, "transfer");
+  if (SERVICE_UNAVAILABLE.test(s)) return finish(state, response, false, "service_unavailable");
 
   switch (state.phase) {
-    case "menu": {
-      response.play({ digits: "2" });
+    // 1 s y marcar 2.
+    case "start": {
+      response.play({ digits: "ww2" });
       state.phase = "card";
-      listen();
-      return go();
+      return keepListening(state, response, actionBaseUrl);
     }
 
+    // Tarjeta.
     case "card": {
-      if (REJECTED.test(s) && !CARD.test(s)) {
-        if (!retry("card", 2)) return finish(false, "card_rejected");
-        response.play({ digits: `wwww${inputs.card}` });
-        listen();
-        return go();
+      if (ASK_CARD.test(s)) {
+        play(response, digitsOnly(inputs.card), CARD_LEAD);
+        state.phase = "awaitCue";
+        return keepListening(state, response, actionBaseUrl);
       }
-      if (TOKEN.test(s) && !CARD.test(s)) return startDance();
-      if (CODE.test(s)) return sendCode();
-      if (CARD.test(s)) {
-        response.play({ digits: `wwwww${inputs.card}` });
-        state.phase = "afterCard";
-        listen();
-        return go();
-      }
-      if (!retry("card_wait", 5)) return finish(false, "card_rejected");
-      listen(15);
-      return go();
+      return keepListening(state, response, actionBaseUrl);
     }
 
-    case "afterCard": {
-      // Tarjeta rechazada: reenviarla.
-      if (REJECTED.test(s) && !CARD.test(s) && !CODE.test(s) && !TOKEN.test(s)) {
-        if (!retry("card", 3)) return finish(false, "card_rejected");
-        response.play({ digits: `wwww${inputs.card}` });
-        listen();
-        return go();
-      }
-      if (TOKEN.test(s)) return startDance();
-      if (CODE.test(s)) return sendCode();
-      if (SALDO.test(s)) {
-        state.phase = "balance";
-        state.balanceWaits = 0;
-        listen(10);
-        return go();
-      }
-      if (EXPIRY.test(s) || CVV.test(s)) return finish(false, "needs_clave");
-      if (MONOLOGO.test(s) || CONTINUAR3.test(s)) {
-        state.phase = "monologue";
-        listen(20);
-        return go();
-      }
-      if (!retry("after_card_wait", 8)) return finish(false, "no_balance");
-      listen(15);
-      return go();
-    }
-
-    case "monologue": {
-      if (EXPIRY.test(s) || CVV.test(s)) return finish(false, "needs_clave");
-      if (TOKEN.test(s)) return startDance();
-      if (CODE.test(s)) return sendCode();
-      if (!retry("monologue", 10)) return finish(false, "no_balance");
-      listen(20);
-      return go();
-    }
-
-    case "dance": {
-      if (CODE.test(s)) return sendCode();
-      if (TOKEN.test(s) || REJECTED.test(s)) {
-        const n = state.danceCount ?? 0;
-        if (n < MAX_DANCE) {
-          response.play({ digits: "ww2" });
-          state.danceCount = n + 1;
-          listen();
-          return go();
-        }
-        // Baile agotado: el IVR sigue insistiendo → contar y eventualmente cortar.
-        if (!retry("dance", 12)) return finish(false, "token_exhausted");
-        listen(15);
-        return go();
-      }
-      if (EXPIRY.test(s) || CVV.test(s)) return finish(false, "needs_clave");
-      if (!retry("dance", 8)) return finish(false, "token_exhausted");
-      listen(15);
-      return go();
-    }
-
+    // Cualquiera de los tres caminos: clave directa, token o monologo.
     case "awaitCue": {
-      if (EXPIRY.test(s) || CVV.test(s)) return finish(false, "needs_clave");
-      if (CUE_SALDO.test(s) || /marca\s*(1|uno)\b/.test(s)) {
-        response.play({ digits: "ww1ww1" });
+      if (ASK_CLAVE.test(s)) {
+        play(response, digitsOnly(inputs.accessCode));
+        state.phase = "code";
+        return keepListening(state, response, actionBaseUrl);
+      }
+
+      // Baile del token: se pulsa 2 mientras el texto hable de token.
+      if (TOKEN_CUE.test(s)) {
+        response.play({ digits: "wwww2wwww222wwwwww222" });
+        return keepListening(state, response, actionBaseUrl);
+      }
+
+      // Monologo largo: se deja de escuchar y no se corta la llamada.
+      if (BALANCE_MONOLOGUE.test(s)) {
         state.phase = "balance";
-        state.balanceWaits = 0;
-        listen(10);
-        return go();
+        return hold(state, response, actionBaseUrl);
       }
-      if (REJECTED.test(s)) {
-        if (!retry("code", 2)) return finish(false, "code_rejected");
-        return sendCode();
+
+      // "No podemos continuar" no cuelga: se espera la clave.
+      if (NO_CONTINUE.test(s)) {
+        return keepListening(state, response, actionBaseUrl);
       }
-      if (!retry("await_cue", 8)) return finish(false, "no_balance");
-      listen(15);
-      return go();
+
+      return keepListening(state, response, actionBaseUrl);
     }
 
+    // Vuelve a escuchar; al oir el 3 lo marca y sigue esperando la clave.
     case "balance": {
-      if (/no\s+se\s+pudo\s+consultar|no\s+est[aá]\s+disponible|no\s+fue\s+posible/i.test(s)) {
-        return finish(false, "no_balance");
+      if (ASK_CLAVE.test(s)) {
+        play(response, digitsOnly(inputs.accessCode));
+        state.phase = "code";
+        return keepListening(state, response, actionBaseUrl);
       }
-      if (capture()) {
-        if (END_SALDO.test(s)) return finish(true);
-        state.balanceWaits = (state.balanceWaits ?? 0) + 1;
-        if (state.balanceWaits >= 2) return finish(true);
-        listen(10);
-        return go();
+      if (PRESS_THREE.test(s)) {
+        response.play({ digits: "w3" });
+        state.phase = "awaitCue";
+        return keepListening(state, response, actionBaseUrl);
       }
-      if (SALDO.test(s) || /pesos|centavos/i.test(s)) {
-        state.balanceWaits = (state.balanceWaits ?? 0) + 1;
-        if (state.balanceWaits >= 3) return finish(false, "no_balance");
-        listen(10);
-        return go();
+      if (BALANCE_MONOLOGUE.test(s)) {
+        return hold(state, response, actionBaseUrl);
       }
-      if (!retry("balance", 2)) return finish(false, "no_balance");
-      listen(10);
-      return go();
+      return keepListening(state, response, actionBaseUrl);
+    }
+
+    // Clave capturada: 2 s, marcar 1, 1 s y grabar 20 s para transcribir.
+    case "code": {
+      response.pause({ length: 2 });
+      response.play({ digits: "w1" });
+      response.pause({ length: 1 });
+      const callback = transcribeCallback(actionBaseUrl);
+      response.record({
+        maxLength: 20,
+        transcribe: true,
+        ...(callback ? { transcribeCallback: callback } : {}),
+        action: actionBaseUrl,
+        method: "POST",
+        playBeep: false,
+      });
+      state.phase = "done";
+      state.succeeded = true;
+      return { xml: response.toString(), state, finished: false };
     }
 
     default:
-      return finish(false, "unknown");
+      return finish(state, response, false, "unknown");
   }
 }
 
-export function saldoFailureMessage(state: SaldoState): string {
-  switch (state.failReason) {
-    case "card_rejected":
-    case "transfer":
-      return "🥺Lo siento mucho parece que tú tarjeta tiene bloqueo de clave intenta con otra 🙏";
-    case "service_unavailable":
-      return "😯Parece que el sistema del banco no está disponible en este momento";
-    case "code_rejected":
-      return "❌ La clave de acceso fue rechazada";
-    case "needs_clave":
-      return "⚠️ El IVR pidió clave o vencimiento: esta tarjeta no tiene clave asignada.\nMandala con /saldo y su RFC para generarla.";
-    case "no_balance":
-      return "❌ No se detectó el saldo — revisá la grabación";
-    case "token_exhausted":
-      return "❌ No se pudo completar la autenticación por token";
-    default:
-      return "❌ No se logró consultar el saldo";
+export function saldoFailureMessage(input?: SaldoFailReason | SaldoState): string {
+  const reason = typeof input === "string" ? input : input?.failReason;
+  switch (reason) {
+    case "card_rejected": return "La tarjeta fue rechazada.";
+    case "code_rejected": return "La clave fue rechazada.";
+    case "no_balance": return "No se pudo obtener el saldo.";
+    case "needs_clave": return "Se necesita una clave nueva.";
+    case "token_exhausted": return "El token se agotó.";
+    case "service_unavailable": return "El servicio no está disponible.";
+    case "transfer": return "La llamada fue transferida a un ejecutivo.";
+    default: return "No se pudo consultar el saldo.";
   }
 }

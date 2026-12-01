@@ -470,6 +470,19 @@ async function handleTwiml(req: Request, res: Response): Promise<void> {
 }
 
 // GET para el request inicial de Twilio; POST para los callbacks del Gather.
+router.post("/twilio/transcription", (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Record<string, string>;
+  logger.info(
+    {
+      callSid: body.CallSid,
+      status: body.TranscriptionStatus,
+      text: body.TranscriptionText,
+    },
+    "transcripcion de saldo",
+  );
+  res.status(204).end();
+});
+
 router.get("/twilio/twiml", handleTwiml);
 router.post("/twilio/twiml", handleTwiml);
 
