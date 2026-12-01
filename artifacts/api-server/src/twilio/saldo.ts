@@ -38,7 +38,7 @@ const TRANSFER = /tu\s+llamada\s+ser[aá]\s+transferida|transferida\s+a\s+un\s+e
 const SERVICE_UNAVAILABLE = /servicio\s+no\s+se\s+encuentra\s+disponible|fuera\s+de\s+servicio/i;
 
 // w = 0,5 s. La tarjeta necesita colchon largo; el resto va con la clave.
-const CARD_LEAD = "wwwwwwww";
+const CARD_LEAD = "wwww";
 const CLAVE_LEAD = "ww";
 
 export function initialSaldoState(): SaldoState {
