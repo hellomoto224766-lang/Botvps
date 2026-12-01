@@ -26,7 +26,7 @@ export interface SaldoState {
 export interface BuildSaldoResult { xml: string; state: SaldoState; finished: boolean }
 
 // Frases exactas del guion.
-const ASK_CARD = /captura\s+tu\s+n[uú]mero\s+de\s+cuenta/i;
+const ASK_CARD = /n[uú]mero\s+de\s+cuenta/i;
 const ASK_CLAVE = /captura\s+tu\s+clave\s+de\s+acceso/i;
 const TOKEN_CUE = /token/i;
 const NO_CONTINUE = /no\s+podemos\s+continuar\s+sin\s+una\s+respuesta/i;
