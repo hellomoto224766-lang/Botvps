@@ -129,7 +129,7 @@ export function buildSaldoTwiml(params: {
   switch (state.phase) {
     // 5 s y el 2. La tarjeta se manda al oir su frase, igual que en clave.
     case "start": {
-      response.play({ digits: "wwwwwwwwww2" });
+      response.play({ digits: "wwww2" });
       state.phase = "card";
       return keepListening(state, response, actionBaseUrl);
     }
@@ -137,7 +137,7 @@ export function buildSaldoTwiml(params: {
     // Tarjeta: mismo criterio que en clave, frase exacta y colchon largo.
     case "card": {
       if (ASK_CARD.test(s)) {
-        play(response, digitsOnly(inputs.card), CARD_LEAD);
+        play(response, digits(inputs.card), CARD_LEAD);
         state.phase = "awaitCue";
         return keepListening(state, response, actionBaseUrl);
       }
