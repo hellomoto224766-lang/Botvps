@@ -32,8 +32,8 @@ const ASK_CARD = /captura\s+tu\s+n[uú]mero\s+de\s+cuenta/i;
 const ASK_CLAVE = /captura\s+tu\s+clave\s+de\s+acceso/i;
 const TOKEN_CUE = /token/i;
 const NO_CONTINUE = /no\s+podemos\s+continuar\s+sin\s+una\s+respuesta/i;
-const BALANCE_MONOLOGUE = /tu\s+saldo|saldo\s+es|fecha\s+l[ií]mite\s+de\s+pago|saldo\s+a\s+pagar/i;
-const PRESS_THREE = /marc\w*\s*(?:3|tres)|para\s+continuar[^.]{0,20}(?:3|tres)/i;
+const BALANCE_MONOLOGUE = /\bsaldo\b/i;
+const PRESS_THREE = /para\s+continuar,?\s*marca\s*(?:3|tres)/i;
 const TRANSFER = /tu\s+llamada\s+ser[aá]\s+transferida|transferida\s+a\s+un\s+ejecutivo/i;
 const SERVICE_UNAVAILABLE = /servicio\s+no\s+se\s+encuentra\s+disponible|fuera\s+de\s+servicio/i;
 
@@ -158,7 +158,7 @@ export function buildSaldoTwiml(params: {
         return keepListening(state, response, actionBaseUrl);
       }
 
-      // Monologo largo: se deja de escuchar y no se corta la llamada.
+      // La palabra "saldo" antes de la clave: se deja de escuchar y no se corta.
       if (BALANCE_MONOLOGUE.test(s)) {
         state.phase = "balance";
         return hold(state, response, actionBaseUrl);
@@ -184,6 +184,10 @@ export function buildSaldoTwiml(params: {
         state.phase = "awaitCue";
         return keepListening(state, response, actionBaseUrl);
       }
+      // Cualquier otro trozo con "saldo" alarga la espera sin marcar nada.
+      if (BALANCE_MONOLOGUE.test(s)) {
+        return hold(state, response, actionBaseUrl);
+      }
       if (BALANCE_MONOLOGUE.test(s)) {
         return hold(state, response, actionBaseUrl);
       }
@@ -193,6 +197,8 @@ export function buildSaldoTwiml(params: {
     // Clave capturada: 2 s, marcar 1, 1 s y grabar 20 s para transcribir.
     case "code": {
       response.pause({ length: 2 });
+      response.play({ digits: "w1" });
+      response.pause({ length: 1 });
       response.play({ digits: "w1" });
       response.pause({ length: 1 });
       const callback = transcribeCallback(actionBaseUrl);
