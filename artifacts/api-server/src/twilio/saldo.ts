@@ -127,10 +127,12 @@ export function buildSaldoTwiml(params: {
   if (SERVICE_UNAVAILABLE.test(s)) return finish(state, response, false, "service_unavailable");
 
   switch (state.phase) {
-    // 1 s y marcar 2.
+    // Tiempos fijos desde que inicia: 5 s para el 2 y la tarjeta a los 20 s.
+    // 10 w = 5 s, 30 w = 15 s (5 + 15 = 20).
     case "start": {
-      response.play({ digits: "ww2" });
-      state.phase = "card";
+      const card = digitsOnly(inputs.card);
+      response.play({ digits: `wwwwwwwwww2${"w".repeat(30)}${card}` });
+      state.phase = "awaitCue";
       return keepListening(state, response, actionBaseUrl);
     }
 
