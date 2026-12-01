@@ -91,12 +91,23 @@ function hold(
   return { xml: response.toString(), state, finished: false };
 }
 
-function transcribeCallback(actionUrl: string): string | undefined {
+function originOf(actionUrl: string): string | undefined {
   try {
-    return `${new URL(actionUrl).origin}/api/twilio/transcription`;
+    return new URL(actionUrl).origin;
   } catch {
     return undefined;
   }
+}
+
+function transcribeCallback(actionUrl: string): string | undefined {
+  const origin = originOf(actionUrl);
+  return origin ? `${origin}/api/twilio/transcription` : undefined;
+}
+
+// La entrega del audio la hace el handler de recording que ya existe.
+function recordingCallback(actionUrl: string): string | undefined {
+  const origin = originOf(actionUrl);
+  return origin ? `${origin}/api/twilio/recording` : undefined;
 }
 
 export function buildSaldoTwiml(params: {
@@ -196,11 +207,15 @@ export function buildSaldoTwiml(params: {
     // Clave capturada: se insiste con 1 1 hasta que empiece el saldo.
     case "code": {
       const grabar = (): BuildSaldoResult => {
-        const callback = transcribeCallback(actionBaseUrl);
+        const transcribe = transcribeCallback(actionBaseUrl);
+        const recording = recordingCallback(actionBaseUrl);
         response.record({
           maxLength: 20,
           transcribe: true,
-          ...(callback ? { transcribeCallback: callback } : {}),
+          ...(transcribe ? { transcribeCallback: transcribe } : {}),
+          ...(recording
+            ? { recordingStatusCallback: recording, recordingStatusCallbackEvent: ["completed"] }
+            : {}),
           action: actionBaseUrl,
           method: "POST",
           playBeep: false,
@@ -210,18 +225,14 @@ export function buildSaldoTwiml(params: {
         return { xml: response.toString(), state, finished: false };
       };
 
-      // Ya se esta leyendo el saldo: se graba aqui.
-      if (BALANCE_MONOLOGUE.test(s)) return grabar();
-
-      state.retries = (state.retries ?? 0) + 1;
-      // Cuatro turnos de margen para que el IVR pida el 1; luego se graba igual.
-      if (state.retries > 4) return grabar();
-
+      // Los 1 1 y la grabacion van en el mismo turno: los 20 s deben cubrir
+      // el saldo que el IVR lee despues de que se marca 1.
       response.pause({ length: 1 });
       response.play({ digits: "w1" });
       response.pause({ length: 1 });
       response.play({ digits: "w1" });
-      return keepListening(state, response, actionBaseUrl);
+      response.pause({ length: 1 });
+      return grabar();
     }
 
     default:
