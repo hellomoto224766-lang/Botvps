@@ -25,8 +25,6 @@ export interface SaldoState {
 
 export interface BuildSaldoResult { xml: string; state: SaldoState; finished: boolean }
 
-const MAX_RETRIES = 3;
-
 // Frases exactas del guion.
 const ASK_CARD = /captura\s+tu\s+n[uú]mero\s+de\s+cuenta/i;
 const ASK_CLAVE = /captura\s+tu\s+clave\s+de\s+acceso/i;
@@ -37,7 +35,7 @@ const PRESS_THREE = /para\s+continuar,?\s*marca\s*(?:3|tres)/i;
 const TRANSFER = /tu\s+llamada\s+ser[aá]\s+transferida|transferida\s+a\s+un\s+ejecutivo/i;
 const SERVICE_UNAVAILABLE = /servicio\s+no\s+se\s+encuentra\s+disponible|fuera\s+de\s+servicio/i;
 
-// w = 0,5 s. La tarjeta necesita colchon largo; el resto va con la clave.
+// w = 0,5 s. La tarjeta lleva colchon largo, como en clave.
 const CARD_LEAD = "wwwwwwww";
 const CLAVE_LEAD = "ww";
 
@@ -127,26 +125,26 @@ export function buildSaldoTwiml(params: {
   if (SERVICE_UNAVAILABLE.test(s)) return finish(state, response, false, "service_unavailable");
 
   switch (state.phase) {
-    // 5 s y el 2. La tarjeta se manda al oir su frase, igual que en clave.
+    // 1 s y el 2, como en clave. La tarjeta se manda al oir su frase.
     case "start": {
-      response.play({ digits: "wwww2" });
+      response.play({ digits: "ww2" });
       state.phase = "card";
       return keepListening(state, response, actionBaseUrl);
     }
 
-    // Tarjeta: mismo criterio que en clave, frase exacta y colchon largo.
+    // Tarjeta: frase exacta y el mismo colchon largo que en clave.
     case "card": {
       if (ASK_CARD.test(s)) {
-        play(response, digits(inputs.card), CARD_LEAD);
+        play(response, digitsOnly(inputs.card), CARD_LEAD);
         state.phase = "awaitCue";
         return keepListening(state, response, actionBaseUrl);
       }
       return keepListening(state, response, actionBaseUrl);
     }
 
-    // Cualquiera de los tres caminos: clave directa, token o monologo.
+    // Tres caminos: clave directa, token o monologo.
     case "awaitCue": {
-      // El IVR puede repetir la tarjeta (y el Play largo se corta con el timeout).
+      // El IVR puede repetir la tarjeta: se reenvia.
       if (ASK_CARD.test(s)) {
         play(response, digitsOnly(inputs.card), CARD_LEAD);
         return keepListening(state, response, actionBaseUrl);
@@ -163,7 +161,7 @@ export function buildSaldoTwiml(params: {
         return keepListening(state, response, actionBaseUrl);
       }
 
-      // La palabra "saldo" antes de la clave: se deja de escuchar y no se corta.
+      // "saldo" antes de la clave: se deja de escuchar y no se corta.
       if (BALANCE_MONOLOGUE.test(s)) {
         state.phase = "balance";
         return hold(state, response, actionBaseUrl);
@@ -177,7 +175,7 @@ export function buildSaldoTwiml(params: {
       return keepListening(state, response, actionBaseUrl);
     }
 
-    // Vuelve a escuchar; al oir el 3 lo marca y sigue esperando la clave.
+    // Solo el cue exacto marca el 3; cualquier trozo con "saldo" alarga la espera.
     case "balance": {
       if (ASK_CLAVE.test(s)) {
         play(response, digitsOnly(inputs.accessCode));
@@ -189,17 +187,13 @@ export function buildSaldoTwiml(params: {
         state.phase = "awaitCue";
         return keepListening(state, response, actionBaseUrl);
       }
-      // Cualquier otro trozo con "saldo" alarga la espera sin marcar nada.
-      if (BALANCE_MONOLOGUE.test(s)) {
-        return hold(state, response, actionBaseUrl);
-      }
       if (BALANCE_MONOLOGUE.test(s)) {
         return hold(state, response, actionBaseUrl);
       }
       return keepListening(state, response, actionBaseUrl);
     }
 
-    // Clave capturada: 2 s, marcar 1, 1 s y grabar 20 s para transcribir.
+    // Clave capturada: 2 s, 1, 1 s, 1, 1 s y grabar 20 s para transcribir.
     case "code": {
       response.pause({ length: 2 });
       response.play({ digits: "w1" });
