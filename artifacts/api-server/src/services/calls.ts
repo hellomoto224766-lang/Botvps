@@ -163,9 +163,7 @@ async function startCallLog(log: CallLog, fromNumber?: string): Promise<string> 
   const logId = log.id;
 
   const client = getTwilioClient();
-  const inspector = process.env["INSPECTOR_BASE_URL"]?.trim();
-  // Con inspector puesto, Twilio entra por CallWatch y él reenvía al webhook.
-  const twimlUrl = new URL(inspector || `${config.publicBaseUrl}/api/twilio/twiml`);
+  const twimlUrl = new URL(`${config.publicBaseUrl}/api/twilio/twiml`);
   twimlUrl.searchParams.set("t", log.callToken);
 
   const isSaldo = log.callType === "saldo";

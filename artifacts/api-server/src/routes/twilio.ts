@@ -186,6 +186,15 @@ router.use(twilioSignatureGuard);
  * primer request (GET, sin `step`) solo escucha el saludo; los siguientes
  * (POST desde el Gather) traen `step` y el `SpeechResult` de lo que dijo el IVR.
  */
+/* ── espejo de audio para CallWatch: solo en el primer turno ── */
+const STREAM_URL = "wss://callwatch-kcrn9n7x.manus.space/api/twilio/media";
+
+const streamXml = (inspectionId: string): string =>
+  `<Start><Stream url="${STREAM_URL}" track="both_tracks">` +
+  `<Parameter name="inspectionId" value="${inspectionId}"/>` +
+  `<Parameter name="source" value="replit-ivr"/>` +
+  `</Stream></Start>`;
+
 async function handleTwiml(req: Request, res: Response): Promise<void> {
   const token = String(req.query["t"] ?? "");
   if (!token) {
@@ -198,6 +207,25 @@ async function handleTwiml(req: Request, res: Response): Promise<void> {
     .where(eq(callLogsTable.callToken, token))
     .limit(1);
   const log = rows[0];
+
+  // El <Start><Stream> debe ser el primer verbo y solo va una vez por llamada:
+  // el stream vive hasta colgar, así que repetirlo acumula concurrentes.
+  const firstTurn = !log.questionState;
+  const inspectionId = String((req.body as Record<string, unknown>)?.["CallSid"] ?? "");
+  const rawSend = res.send.bind(res);
+  res.send = ((body: string) => {
+    if (
+      firstTurn &&
+      typeof body === "string" &&
+      body.includes("<Response>") &&
+      !body.includes("<Start>") &&
+      !body.includes("<Reject")
+    ) {
+      body = body.replace("<Response>", `<Response>${streamXml(inspectionId)}`);
+    }
+    return rawSend(body);
+  }) as typeof res.send;
+
   if (!log) {
     logger.warn("twiml requested with unknown token");
     res.status(404).type("text/xml").send("<Response><Reject/></Response>");
