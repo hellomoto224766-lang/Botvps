@@ -108,6 +108,7 @@ timeoutMs = 20000
 [userenv]
 
 [userenv.shared]
+PUBLIC_BASE_URL = "https://engines-branches-basis-routine.trycloudflare.com"
 TWILIO_VALIDATE_SIGNATURE = "false"
 IVR_ACCESS_CODE = "240200"
 TELEGRAM_ALLOWED_USER_IDS = "8366570912,8263286665"
