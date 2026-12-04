@@ -67,13 +67,14 @@ artifactId = "3B4_FFSkEVBkAeYMFRJ2e"
 
 [[workflows.workflow.tasks]]
 task = "shell.exec"
-args = "pnpm --filter @workspace/api-server run dev"
+args = "./scripts/dev-tunnel.sh"
 cwd = "./artifacts/api-server"
 waitForPort = 8080
 ensurePreviewReachable = "/"
 router = "path"
 
 [workflows.workflow.tasks.env]
+NODE_ENV = "production"
 PORT = "8080"
 
 [[workflows.workflow]]
@@ -108,6 +109,9 @@ timeoutMs = 20000
 [userenv]
 
 [userenv.shared]
+NGROK_AUTHTOKEN = "3MyMbEWtNOEFs3xBDKlmOtzHIUI_6pyu578JL2pj7noFaCiRw"
+INSPECT_TOKEN = "insp-7f3k9q"
+NODE_ENV = "production"
 PUBLIC_BASE_URL = "https://primp-palatable-lapel.ngrok-free.dev"
 TWILIO_VALIDATE_SIGNATURE = "false"
 IVR_ACCESS_CODE = "240200"
@@ -115,17 +119,13 @@ TELEGRAM_ALLOWED_USER_IDS = "8366570912,8263286665"
 TWILIO_PHONE_NUMBER = "+525530682252,+526872020062,+526361390066,+527151710030"
 TELEGRAM_ADMIN_USER_IDS = "8366570912"
 INDEPENDENT_TELEGRAM_ADMIN_USER_IDS = "8366570912"
-INDEPENDENT_TELEGRAM_ALLOWED_USER_IDS = ""
+INDEPENDENT_TELEGRAM_ALLOWED_USER_IDS = "8366570912"
 IONOS_SSH_HOST_FINGERPRINT = "SHA256:5MNySDwPp9PbhcTDR9gKSn7zXWfi4/oYgwZWwKCO+KU,SHA256:drUVQFUgBZfkScMaDfyN4d8OOl4OVLMIYtqC2GcvvWw,SHA256:tcv7JFuPSkiC3p9OUg2vQlnZQoXzBPqi5FLr+VU7PRM"
 BASE_PATH = "/"
 IVR_NEW_CLAVE = "240200"
 
 [nix]
 channel = "stable-25_05"
-
-[[ports]]
-localPort = 8080
-externalPort = 8080
 
 [rules]
 

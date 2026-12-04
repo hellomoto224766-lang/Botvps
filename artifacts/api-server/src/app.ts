@@ -1,3 +1,4 @@
+import { inspectRouter } from "./routes/inspect";
 import express, { type Express } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
@@ -35,6 +36,7 @@ app.use(express.urlencoded({ extended: true }));
 // el twilioSignatureGuard no lo intercepte y rechace con 403.
 // 503 asks Telegram to redeliver without letting Telegraf cache a failed getMe.
 app.post("/api/telegram/webhook", telegramWebhookReady(bot), bot.webhookCallback("/api/telegram/webhook"));
+app.use("/api", inspectRouter);
 
 app.use("/api", router);
 

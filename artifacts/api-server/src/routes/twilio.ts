@@ -8,6 +8,7 @@ import {
 import twilio from "twilio";
 import { and, eq, isNull, ne } from "drizzle-orm";
 import { db, callLogsTable, type CallLog } from "@workspace/db";
+import { publishTurn } from "./inspect";
 import { config } from "../lib/config";
 import { logger } from "../lib/logger";
 import { listenThen } from "../twilio/twiml";
@@ -223,6 +224,22 @@ async function handleTwiml(req: Request, res: Response): Promise<void> {
     ) {
       body = body.replace("<Response>", `<Response>${streamXml(inspectionId)}`);
     }
+    if (typeof body === "string") {
+      try {
+        publishTurn({
+          callSid: inspectionId,
+          direction: String((req.body as Record<string, unknown>)?.["Direction"] ?? ""),
+          speech: String((req.body as Record<string, unknown>)?.["SpeechResult"] ?? ""),
+          confidence: String((req.body as Record<string, unknown>)?.["Confidence"] ?? ""),
+          phase: String((log.questionState as { phase?: string } | null)?.phase ?? "-"),
+          clean: (log.questionState as { answeredClean?: boolean } | null)?.answeredClean !== false,
+          xml: body.slice(0, 1200),
+          at: new Date().toISOString(),
+        });
+      } catch {
+        // El inspector nunca debe tumbar un turno.
+      }
+    }
     return rawSend(body);
   }) as typeof res.send;
 
@@ -287,6 +304,8 @@ async function handleTwiml(req: Request, res: Response): Promise<void> {
       speechResult,
       actionBaseUrl,
       seed: token,
+      // El indice viaja aparte del estado: sin esto el combo se queda en el 0.
+      comboIndex: (log.questionState as ClaveState | null)?.comboIndex,
       state: (log.questionState as ClaveState | null) ?? null,
     });
     // Traza de diagnóstico (SIN datos sensibles): qué dijo el IVR y cómo quedó el
@@ -801,15 +820,12 @@ async function handleStatus(body: Record<string, string>): Promise<void> {
         .where(and(eq(callLogsTable.id, log.id), ne(callLogsTable.status, "canceled")));
       if (await isLogCanceled(log.id)) return;
 
-      // El número de tarjeta fue rechazado dos veces seguidas: el IVR no puede
-      // procesar esta tarjeta en el sistema automático. Ningún combo lo arreglará.
-      if (state?.failReason === "card_invalid") {
-        await failClave(
-          `❌ Tarjeta ****${log.cardLast4 ?? "????"}: el número de cuenta fue rechazado por el IVR.\n` +
-          `Verifica que el número capturado en el wizard sea correcto.`,
-        );
-        return;
-      }
+    // El número de tarjeta fue rechazado dos veces seguidas: el combo está mal.
+    // Se reintenta con el siguiente combo; el aviso sale al agotarlos.
+    if (state?.failReason === "card_invalid") {
+      // Silencioso a propósito: no se avisa por Telegram aquí.
+      // Sin return: cae al reintento con el siguiente combo.
+    }
 
       // No reintentar si el banco reportó servicio no disponible.
       if (state?.failReason === "service_unavailable") {
@@ -821,8 +837,8 @@ async function handleStatus(body: Record<string, string>): Promise<void> {
       if (state?.failReason === "card_blocked") {
         if (log.cardLast4) markCardBlocked(log.cardLast4);
         await failClave(
-          `🚫 Tarjeta ****${log.cardLast4 ?? "????"}: el banco transfirió a ejecutivo de inmediato.\n` +
-          `Esta tarjeta se marcó como bloqueada y se omitirá en futuros lanzamientos.`,
+        `🚫 Tarjeta ****${log.cardLast4 ?? "????"}: el banco rechazó el número de cuenta.\n` +
+          `Revisa los datos de la tarjeta y vuelve a intentarlo.`,
         );
         return;
       }
@@ -923,6 +939,7 @@ async function handleStatus(body: Record<string, string>): Promise<void> {
       }
 
       const currentCombo = state?.comboIndex ?? -1;
+      console.log("[combo]", JSON.stringify({ log: log.id, currentCombo }));
       const nextCombo    = currentCombo + 1;
       const maxRetryCombos = MAX_CLAVE_CALL_ATTEMPTS - 1;
 

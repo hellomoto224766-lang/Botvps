@@ -29,7 +29,10 @@ app.listen(port, (err?: Error) => {
 });
 
 function startTelegramBot(): Promise<void> {
-  const production = process.env["NODE_ENV"] === "production";
+  // El webhook necesita botInfo; sin él el middleware responde 503. Si hay base
+  // pública (túnel, VPS, Render) siempre habrá webhook, así que siempre es "producción".
+  const production =
+    process.env["NODE_ENV"] === "production" || Boolean(process.env["PUBLIC_BASE_URL"]);
   const domain = process.env["REPLIT_DOMAINS"]?.split(",")[0]?.trim();
   const webhookBaseUrl = process.env["PUBLIC_BASE_URL"]?.replace(/\/$/, "") ??
     (domain ? `https://${domain}` : undefined);
