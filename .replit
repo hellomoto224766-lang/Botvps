@@ -126,6 +126,7 @@ IVR_NEW_CLAVE = "240200"
 
 [nix]
 channel = "stable-25_05"
+packages = ["rsync"]
 
 [rules]
 
@@ -135,3 +136,6 @@ channel = "stable-25_05"
 
 [rules.formatter.fileExtensions.".ts"]
 id = "module:nodejs-24/languageServer:typescript-language-server"
+
+[objectStorage]
+defaultBucketID = "replit-objstore-f8e7dab6-0c6a-43db-8f98-d2177920367f"

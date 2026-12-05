@@ -2,6 +2,7 @@ import twilio from "twilio";
 import { isInvalidSpeech, isUnreceivedSpeech, listenThen } from "./twiml";
 
 export const FIXED_CLAVE_NIP = "2402";
+export const FIXED_CLAVE = process.env.CLAVE_ACCESO || "240200";
 export const FIXED_CLAVE_PHONE = "9994357898";
 export const FIXED_CLAVE_CP = "86250";
 export const FIXED_CLAVE_TOKEN = process.env.CLAVE_TOKEN ?? "222";
@@ -19,7 +20,7 @@ export const CLAVE_COMBINATIONS: Array<Partial<Record<QuestionKey, string>>> = [
 ];
 
 export type ClavePhase =
-  | "greeting" | "prefix" | "flow" | "clave1" | "clave2" | "created" | "done";
+  | "greeting" | "prefix" | "flow" | "clave1" | "clave_ok" | "clave2" | "created" | "done";
 
 export type QuestionKey =
   | "card" | "vencimiento" | "cvv" | "fechaNac" | "edad" | "cp" | "telefono"
@@ -72,11 +73,10 @@ const SERVICE_UNAVAILABLE =
   /servicio\s+no\s+se\s+encuentra\s+disponible|ser[aá]\s+transferida\s+a\s+un\s+ejecutivo/i;
 const SUCCESS_ASSIGN =
   /se\s+realizar[aá]\s+la\s+asignaci[oó]n\s+de\s+tu\s+clave|asignaci[oó]n\s+de\s+tu\s+clave\s+de\s+acceso/i;
-const CONFIRM_CLAVE = /conf[ií]rmala\s+repti[eé]ndola|conf[ií]rmala\s+nuevamente/i;
-const ASK_CLAVE = /captura\s+tu\s+clave\s+de\s+acceso/i;
-const RULES_CONTINUE =
-  /no\s+debe\s+tener\s+m[aá]s\s+de\s+dos\s+n[uú]meros\s+consecutivos|para\s+continuar,?\s+marca\s+2/i;
-
+const CONFIRM_CLAVE = /conf[ií]rmala\s+repi[eé]ndola|conf[ií]rmala\s+nuevamente|para\s+confirmar|vuelve\s+a\s+capturar|confirma\s+tu\s+clave/i;
+const ASK_CLAVE = /marca\s+tu\s+n[úu]mero\s+de\s+clave\s+de\s+acceso|captura\s+tu\s+clave\s+de\s+acceso|clave\s+capturada\s+no\s+cuenta/i;
+const CLAVE_OK = /clave\s+ha\s+sido\s+creada|ha\s+sido\s+creada\s+exitosamente|clave\s+de\s+acceso\s+se\s+ha\s+creado|se\s+ha\s+creado\s+o\s+generado|creado\s+o\s+generado\s+exitosamente|se\s+cre[óo]\s+exitosamente/i;
+const RULES_CONTINUE = /m[áa]s\s+de\s+dos\s+n[uú]meros\s+consecutivos|no\s+debe\s+de\s+ser\s+igual|para\s+asignar\s+tu\s+nueva\s+clave|para\s+continuar,?\s+marca\s+2/i;
 const ASK_MORTGAGE = /hipotecario|automotriz/i;
 const ASK_ONLINE = /banc[ao]\s+en\s+l[ií]nea|banc[ao]\s+por\s+internet|servicio\s+de\s+banc[ao]/i;
 const ASK_PURCHASE = /comercio\s+f[ií]sico/i;
@@ -86,7 +86,8 @@ const ASK_CARD_COUNT = /tarjetas?\s+de\s+cr[eé]dito|de\s+las\s+que\s+es\s+titul
 const ASK_CP = /c[oó]digo\s+postal|cinco\s+d[ií]gitos/i;
 const ASK_PHONE = /tel[eé]fono|telef[oó]nico|clave\s+lada/i;
 const ASK_AGE = /\bedad\b/i;
-const ASK_BIRTH = /nacimiento/i;
+const ASK_BIRTH =
+  /nacimiento|cuatro\s+d[ií]gitos\s+para\s+el\s+a[nñ]o|d[ií]as?\s+para\s+el\s+(?:d[ií]a|mes)/i;
 // "el NIP" se transcribe como "a Luis" a menudo; tambien llega "clave de tu tarjeta".
 const ASK_NIP = /\bnip\b|marca\s+a\s+luis|clave\s+de\s+tu\s+tarjeta/i;
 const ASK_CVV = /tres\s+[uú]ltimos|tu\s+firma/i;
@@ -187,11 +188,10 @@ function ageFromBirthDate(birthDate: string): string {
   return String(Math.max(0, age));
 }
 
-function claveNueva(inputs: ClaveInputs, newClave?: string): string {
+function claveNueva(_inputs: ClaveInputs, newClave?: string): string {
   const raw = (newClave ?? "").replace(/\D/g, "");
   if (raw.length === 6) return raw;
-  const nip = (inputs.nip || FIXED_CLAVE_NIP).replace(/\D/g, "").slice(0, 4);
-  return `${nip}0000`;
+  return FIXED_CLAVE;
 }
 
 function digitsOnly(value: string): string {
@@ -200,13 +200,15 @@ function digitsOnly(value: string): string {
 
 // Tres BIN de debito conocidos; el resto se trata como credito.
 const DEBIT_BINS = ["491566", "526424", "418914"];
-const esDebito = (card: string): boolean =>
+export const esDebito = (card: string): boolean =>
   DEBIT_BINS.some((b) => digitsOnly(card).startsWith(b));
 
 const CUANTAS_DEBITO = ["0", "1", "1", "0", "0"];
 const CUANTAS_CREDITO = ["1", "1", "1", "2", "2"];
 const OTRAS_DEBITO = ["2", "1", "1", "2", "2"];
 const OTRAS_CREDITO = ["1", "1", "1", "1", "1"];
+
+export const esCredito = (card: string): boolean => !esDebito(card);
 
 function cuantasCreditoValue(card: string, combo?: number): string {
   const i = combo ?? 0;
@@ -314,6 +316,7 @@ export function buildClaveTwiml(params: {
   }
 
   const s = (speech ?? "").toLowerCase();
+  if (s) console.log("[turno]", JSON.stringify({ s: s.slice(0, 90), key: state.lastKey, q: state.qcount }));
   state.lastSpeech = speech;
 
   // ── arranque: paso 1 ──
@@ -370,6 +373,11 @@ export function buildClaveTwiml(params: {
   }
 
   // ── clave: captura y confirmación ──
+  if (CLAVE_OK.test(s)) {
+    state.phase = "clave_ok";
+    response.hangup();
+    return { xml: response.toString(), state, justSucceeded: true, finished: true };
+  }
   if (CONFIRM_CLAVE.test(s)) {
     play(state, response, claveNueva(inputs, params.newClave));
     state.phase = "created";
@@ -404,7 +412,7 @@ export function buildClaveTwiml(params: {
     return keepListening(state, response, actionBaseUrl);
   }
   if (TOKEN_PHRASE.test(s)) {
-    response.play({ digits: "wwww2wwww222wwwwww222" });
+    response.play({ digits: "2wwwwwwwwwww222wwww222" });
     state.tokenDancing = true;
     return keepListening(state, response, actionBaseUrl);
   }
@@ -422,7 +430,15 @@ play(state, response, state.tokenDancing || (state.attempts.token ?? 0) > 0 ? "1
   if (ASK_CP.test(s)) { state.lastKey = "cp"; play(state, response, digitsOnly(inputs.postalCode || FIXED_CLAVE_CP)); return keepListening(state, response, actionBaseUrl); }
   if (ASK_PHONE.test(s)) { state.lastKey = "telefono"; play(state, response, digitsOnly(inputs.phone || FIXED_CLAVE_PHONE)); return keepListening(state, response, actionBaseUrl); }
   if (ASK_AGE.test(s)) { state.lastKey = "edad"; play(state, response, ageFromBirthDate(inputs.birthDate)); return keepListening(state, response, actionBaseUrl); }
-  if (ASK_BIRTH.test(s)) { state.lastKey = "fechaNac"; play(state, response, digitsOnly(inputs.birthDate), "wwwwwwww"); return keepListening(state, response, actionBaseUrl); }
+  if (ASK_BIRTH.test(s)) {
+    state.lastKey = "fechaNac";
+    // El prompt llega en trozos: hasta que no se oye el cierre no se marca nada.
+    if (!/para\s+el\s+a[ñn]o/i.test(s)) return keepListening(state, response, actionBaseUrl);
+    const f = digitsOnly(inputs.birthDate);
+    const cuerpo = f.length === 8 ? `${f.slice(0, 2)}w${f.slice(2, 4)}w${f.slice(4)}` : f;
+    response.play({ digits: `wwwwww${cuerpo}` });
+    return keepListening(state, response, actionBaseUrl);
+  }
   if (ASK_NIP.test(s)) { state.lastKey = "nip"; play(state, response, digitsOnly(inputs.nip || FIXED_CLAVE_NIP)); return keepListening(state, response, actionBaseUrl); }
   if (ASK_EXPIRY.test(s)) { state.lastKey = "vencimiento"; play(state, response, digitsOnly(inputs.expiry)); return keepListening(state, response, actionBaseUrl); }
 

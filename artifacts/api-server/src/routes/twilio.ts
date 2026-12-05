@@ -907,7 +907,12 @@ async function handleStatus(body: Record<string, string>): Promise<void> {
               return;
             }
             if (state.pendingSaldo) {
-              transitionCallProgress(callSid, saldoSid);
+              // Si la barra de la fase 1 ya no existe, se crea una nueva en fase 2
+              // para que el usuario vea la transición aunque el handle se haya perdido.
+              if (!transitionCallProgress(callSid, saldoSid)) {
+                await startCallProgress(saldoSid, log.chatId, "saldo", log.cardLast4 ?? "", 0, true);
+              }
+
             } else {
               void startCallProgress(saldoSid, log.chatId, "saldo", log.cardLast4 ?? "", 0);
             }
@@ -944,7 +949,8 @@ async function handleStatus(body: Record<string, string>): Promise<void> {
       const maxRetryCombos = MAX_CLAVE_CALL_ATTEMPTS - 1;
 
       if (
-        nextCombo < CLAVE_COMBINATIONS.length &&
+      !state?.succeeded &&
+      nextCombo < CLAVE_COMBINATIONS.length &&
         nextCombo < maxRetryCombos
       ) {
         if (await isLogCanceled(log.id)) return;
@@ -1062,7 +1068,11 @@ async function handleStatus(body: Record<string, string>): Promise<void> {
           .where(eq(callLogsTable.id, log.id));
         // Mutar la barra de progreso de clave (Fase 1/2) a saldo (Fase 2/2)
         // reutilizando el mismo mensaje de Telegram en lugar de borrarlo y crear uno nuevo.
-        transitionCallProgress(callSid, saldoSid);
+      // Si la barra de la fase 1 ya no existe, se crea una nueva en fase 2
+      // para que el usuario vea la transicion aunque el handle se haya perdido.
+      if (!transitionCallProgress(callSid, saldoSid)) {
+        await startCallProgress(saldoSid, log.chatId, "saldo", log.cardLast4 ?? "", 0, true);
+      }
         logger.info({ saldoSid, card: log.cardLast4 }, "auto saldo call initiated after clave");
       } catch (saldoErr) {
         logger.error({ saldoErr }, "failed to start auto saldo call after clave");

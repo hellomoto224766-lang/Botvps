@@ -1,5 +1,6 @@
 import twilio from "twilio";
 import { listenThen } from "./twiml";
+import { esCredito } from "./clave";
 
 // Fase 2 del flujo: mismo guion que la clave hasta "captura tu clave de acceso",
 // y desde ahi captura la clave y graba 20 s con el saldo. Tambien corre sola
@@ -27,7 +28,7 @@ export interface BuildSaldoResult { xml: string; state: SaldoState; finished: bo
 
 // Frases exactas del guion.
 const ASK_CARD = /n[uú]mero\s+de\s+cuenta/i;
-const ASK_CLAVE = /captura\s+tu\s+clave\s+de\s+acceso/i;
+const ASK_CLAVE = /marca\s+tu\s+n[úu]mero\s+de\s+clave\s+de\s+acceso|captura\s+tu\s+clave\s+de\s+acceso|clave\s+capturada\s+no\s+cuenta/i;
 const TOKEN_CUE = /token/i;
 const NO_CONTINUE = /no\s+podemos\s+continuar\s+sin\s+una\s+respuesta/i;
 const BALANCE_MONOLOGUE = /\bsaldo\b/i;
@@ -137,13 +138,8 @@ export function buildSaldoTwiml(params: {
 
   switch (state.phase) {
     // 1 s y el 2, como en clave. La tarjeta se manda al oir su frase.
-    case "start": {
-      response.play({ digits: "w2" });
-      state.phase = "card";
-      return keepListening(state, response, actionBaseUrl);
-    }
-
-    // Tarjeta: frase exacta y el mismo colchon largo que en clave.
+    // El 2 ya se manda al entrar al menu; aqui solo va el plastico.
+    case "start":
     case "card": {
       if (ASK_CARD.test(s)) {
         play(response, digitsOnly(inputs.card), CARD_LEAD);
@@ -173,7 +169,7 @@ export function buildSaldoTwiml(params: {
       }
 
       // "saldo" antes de la clave: se deja de escuchar y no se corta.
-      if (BALANCE_MONOLOGUE.test(s)) {
+      if (BALANCE_MONOLOGUE.test(s) && esCredito(inputs.card)) {
         state.phase = "balance";
         return hold(state, response, actionBaseUrl);
       }
@@ -188,6 +184,13 @@ export function buildSaldoTwiml(params: {
 
     // Solo el cue exacto marca el 3; cualquier trozo con "saldo" alarga la espera.
     case "balance": {
+      // Acumula lo dictado y cierra en cuanto aparece un importe.
+      if (/\btu\s+saldo\b/.test(s)) {
+        state.balanceText = `${state.balanceText ?? ""} ${s}`.trim();
+      }
+      if (/\d{1,3}(?:[,.]\d{3})*(?:[.,]\d{2})/.test(state.balanceText ?? "")) {
+        return finish(state, response, true);
+      }
       if (ASK_CLAVE.test(s)) {
         play(response, digitsOnly(inputs.accessCode));
         state.phase = "code";
@@ -198,7 +201,7 @@ export function buildSaldoTwiml(params: {
         state.phase = "awaitCue";
         return keepListening(state, response, actionBaseUrl);
       }
-      if (BALANCE_MONOLOGUE.test(s)) {
+      if (BALANCE_MONOLOGUE.test(s) && esCredito(inputs.card)) {
         return hold(state, response, actionBaseUrl);
       }
       return keepListening(state, response, actionBaseUrl);
@@ -206,24 +209,6 @@ export function buildSaldoTwiml(params: {
 
     // Clave capturada: se insiste con 1 1 hasta que empiece el saldo.
     case "code": {
-      const grabar = (): BuildSaldoResult => {
-        const transcribe = transcribeCallback(actionBaseUrl);
-        const recording = recordingCallback(actionBaseUrl);
-        response.record({
-          maxLength: 50,
-          transcribe: true,
-          ...(transcribe ? { transcribeCallback: transcribe } : {}),
-          ...(recording
-            ? { recordingStatusCallback: recording, recordingStatusCallbackEvent: ["completed"] }
-            : {}),
-          action: actionBaseUrl,
-          method: "POST",
-          playBeep: false,
-        });
-        state.phase = "done";
-        state.succeeded = true;
-        return { xml: response.toString(), state, finished: false };
-      };
 
       // Los 1 1 y la grabacion van en el mismo turno: los 20 s deben cubrir
       // el saldo que el IVR lee despues de que se marca 1.
@@ -232,7 +217,15 @@ export function buildSaldoTwiml(params: {
       response.pause({ length: 1 });
       response.play({ digits: "ww1" });
       response.pause({ length: 1 });
-      return grabar();
+      // Grabacion en paralelo y escucha en vivo del saldo.
+      const recCb = recordingCallback(actionBaseUrl);
+      response.start().recording({
+        ...(recCb ? { recordingStatusCallback: recCb } : {}),
+        recordingStatusCallbackEvent: ["completed"],
+      } as any);
+      state.phase = "balance";
+      listenThen(response, actionBaseUrl, 30);
+      return { xml: response.toString(), state, finished: false };
     }
 
     default:

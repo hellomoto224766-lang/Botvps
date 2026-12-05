@@ -19,7 +19,7 @@ if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
-app.listen(port, (err?: Error) => {
+const server = app.listen(port, (err?: Error) => {
   if (err) {
     logger.error({ err }, "Error listening on port");
     process.exit(1);
@@ -118,5 +118,26 @@ async function cleanupStaleCalls(): Promise<void> {
 void cleanupStaleCalls();
 setInterval(() => void cleanupStaleCalls(), 10 * 60 * 1000);
 
-process.once("SIGTERM", () => bot.stop("SIGTERM"));
-process.once("SIGINT", () => bot.stop("SIGINT"));
+// Telegraf lanza 'Bot is not running!' si no hubo polling (modo webhook).
+
+// Sin esto el cierre sale con status=1 y corta llamadas en curso.
+
+const safeStop = (signal: string) => {
+
+  try {
+
+    void Promise.resolve(bot.stop(signal)).catch(() => {});
+    server.close(() => process.exit(0));
+    // Red de seguridad si una conexión no cierra, bajo TimeoutStopSec=15
+    setTimeout(() => process.exit(0), 12_000).unref();
+
+  } catch {
+
+    // ya estaba parado
+
+  }
+
+};
+
+process.once("SIGTERM", () => safeStop("SIGTERM"));
+process.once("SIGINT", () => safeStop("SIGINT"));

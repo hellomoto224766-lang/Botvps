@@ -604,9 +604,9 @@ export async function startCallProgress(
  * y la barra ya se eliminó antes), no hace nada: handleStatus lanzará la
  * llamada de saldo igualmente, pero sin barra de progreso.
  */
-export function transitionCallProgress(oldSid: string, newSid: string): void {
+export function transitionCallProgress(oldSid: string, newSid: string): boolean {
   const h = progressHandles.get(oldSid);
-  if (!h) return;
+  if (!h) return false;
   clearInterval(h.intervalId);
   progressHandles.delete(oldSid);
 
@@ -638,6 +638,7 @@ export function transitionCallProgress(oldSid: string, newSid: string): void {
     buildProgressText(updated),
     progressKeyboard(newSid),
   ).catch(() => { /* ignorar si el mensaje ya no existe */ });
+  return true;
 }
 
 export function stopCallProgress(callSid: string): void {
@@ -3385,6 +3386,9 @@ bot.on("message", async (ctx) => {
           fromNumber:  fromNumbers[i % fromNumbers.length],
            initialQuestionState: {
              ...initialClaveState(),
+        // Cada tarjeta del lote sale con un combo distinto para no fallar todas igual.
+        comboIndex: i % CLAVE_COMBINATIONS.length,
+        combo: CLAVE_COMBINATIONS[i % CLAVE_COMBINATIONS.length],
              pendingSaldo: true,
               saldoResultFormat: "detailed",
              rfcForAdmin: encryptField(entry.rfc ?? ""),
