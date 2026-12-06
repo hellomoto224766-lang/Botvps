@@ -33,17 +33,18 @@ import {
   MAX_CLAVE_CALL_ATTEMPTS,
   type ClaveInputs,
   type ClaveState,
+  type ClaveFailReason,
 } from "../twilio/clave";
 import { cancelOwnedCall, initiateCall } from "../services/calls";
 import { getTwilioFromNumbers } from "../services/config-store";
 import { getTwilioClient } from "../twilio/client";
-import { transcribeAudio } from "../services/transcription";
 import {
   extractBalanceText,
   extractAmount,
   trimBalanceAudio,
   formatBalanceMessage,
 } from "../services/balance";
+import { transcribeAudio } from "../services/transcription";
 import { decryptField, encryptField } from "../lib/crypto";
 import { bot, startCallProgress, stopCallProgress, transitionCallProgress, retainCallProgress, sendMessageQueued, sendDataLookupPrompt, notifyMasaldoComboEnd, notifyMassCallEnd, markCardBlocked } from "../telegram/bot";
 
@@ -776,6 +777,14 @@ async function handleStatus(body: Record<string, string>): Promise<void> {
      * Notifica el fallo de clave al usuario y, si era el flujo combinado
      * (/saldo), reembolsa el crédito de saldo que nunca se usó.
      */
+    // Cada salida del flujo avisa distinto; sin esto todo cae en el generico.
+    const TEXTO_FALLO: Partial<Record<ClaveFailReason, string>> = {
+      servicio_caido: "🏦 El servicio del banco no esta disponible ahora mismo.",
+      derivado_ejecutivo: "🎧 El IVR derivo a un ejecutivo: se cortan los combos.",
+      tarjeta_sin_saldo: "🚫 La tarjeta no permite consultar el saldo.",
+      info_incorrecta: "🔁 Datos rechazados: se pasa al combo siguiente.",
+    };
+
     const failClave = async (message: string): Promise<void> => {
       stopCallProgress(callSid);
       if (state?.pendingSaldo) {
@@ -958,7 +967,7 @@ async function handleStatus(body: Record<string, string>): Promise<void> {
         const combo       = CLAVE_COMBINATIONS[nextCombo]!;
         const stateMetadata = state as ClaveState & Record<string, unknown>;
         const retryState  = {
-          ...initialClaveState(),
+          ...initialClaveState(state?.pendingSaldo ?? false),
           comboIndex: nextCombo,
           combo,
           pendingSaldo: state?.pendingSaldo,
@@ -1012,13 +1021,13 @@ async function handleStatus(body: Record<string, string>): Promise<void> {
           }
         } catch (retryErr) {
           logger.error({ retryErr }, "failed to start clave retry call");
-          await failClave("❌ No se logró");
+          await failClave(TEXTO_FALLO[state?.failReason ?? "unknown"] ?? "❌ No se logró");
         }
         return;
       }
 
       // Se alcanzó el límite de seis llamadas o se agotaron las combinaciones.
-      await failClave("❌ No se logró");
+      await failClave(TEXTO_FALLO[state?.failReason ?? "unknown"] ?? "❌ No se logró");
     } else if (state?.pendingSaldo) {
       // Flujo combinado (/saldo): clave exitosa → lanzar automáticamente la
       // consulta de saldo con la misma tarjeta.

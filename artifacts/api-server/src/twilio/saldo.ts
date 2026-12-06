@@ -132,6 +132,14 @@ export function buildSaldoTwiml(params: {
   const s = (speech ?? "").toLowerCase();
   state.lastSpeech = speech;
 
+  // El anuncio de transferencia cierra siempre: si el IVR lo suelta no hay
+  // saldo que esperar y seguir escuchando solo alarga la llamada.
+  if (/puede ser grabada para fines de calidad/i.test(s)) {
+    state.phase = "done";
+    response.hangup();
+    return { xml: response.toString(), state, finished: true };
+  }
+
   // Cierre.
   if (TRANSFER.test(s)) return finish(state, response, false, "transfer");
   if (SERVICE_UNAVAILABLE.test(s)) return finish(state, response, false, "service_unavailable");
@@ -188,7 +196,7 @@ export function buildSaldoTwiml(params: {
       if (/\btu\s+saldo\b/.test(s)) {
         state.balanceText = `${state.balanceText ?? ""} ${s}`.trim();
       }
-      if (/\d{1,3}(?:[,.]\d{3})*(?:[.,]\d{2})/.test(state.balanceText ?? "")) {
+      if (/\d[\d\s.,]*\d\s*(?:pesos?|centavos?|m\.?\s?n\.?)/i.test(state.balanceText ?? "")) {
         return finish(state, response, true);
       }
       if (ASK_CLAVE.test(s)) {

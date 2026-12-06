@@ -35,13 +35,16 @@ export const inspectRouter = Router();
 // 20 req/s: de sobra para mirar a mano, corta el barrido del token.
 let ventanaSeg = 0;
 let usosVentana = 0;
-inspectRouter.use((_req, res, next) => {
+inspectRouter.use((_req, res, next): void => {
   const ahora = Math.floor(Date.now() / 1000);
   if (ahora !== ventanaSeg) {
     ventanaSeg = ahora;
     usosVentana = 0;
   }
-  if (++usosVentana > 20) return res.status(429).send("demasiadas peticiones");
+  if (++usosVentana > 20) {
+    res.status(429).send("demasiadas peticiones");
+    return;
+  }
   next();
 });
 
